@@ -672,8 +672,11 @@ class HotelRoom(models.Model):
         entamée par la réservation en cours.
           - placement 'fill' (compléter les chambres, lits séparés) : d'abord
             les lits des chambres partielles ayant MOINS de N lits libres, en
-            commençant par celles qui en ont le moins, jusqu'à loger tout le
-            groupe ; si ces « trous » ne suffisent pas : règle 'together'.
+            commençant par celles qui en ont le moins, puis — sur le site
+            seulement (contexte `hotel_website`, client acceptant d'être
+            réparti) — les chambres entièrement libres de MOINS de N lits (les
+            plus petites d'abord), jusqu'à loger tout le groupe ; si ces
+            « trous » ne suffisent pas : règle 'together'.
           - placement 'together' (même chambre) : chambres partielles dont les
             lits libres = N + i, i = 0, 1, 2… (plus petite valeur trouvée).
         Les chambres totalement libres ne sont proposées que s'il n'existe
@@ -707,8 +710,14 @@ class HotelRoom(models.Model):
             return beds
 
         if placement == 'fill':
-            gaps = sorted([o for o in partials if len(o[1]) < remaining],
-                          key=lambda o: (len(o[1]),) + key(o))
+            def small_first(entries):
+                return sorted([o for o in entries if len(o[1]) < remaining],
+                              key=lambda o: (len(o[1]),) + key(o))
+            # trous des chambres partielles ; sur le site, puis petites
+            # chambres libres (la réception garde la règle d'origine)
+            gaps = small_first(partials)
+            if self.env.context.get('hotel_website'):
+                gaps += small_first([o for o in offer if not o[2]])
             chosen, count = [], 0
             for o in gaps:
                 if count >= remaining:

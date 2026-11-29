@@ -239,6 +239,27 @@ class TestReservationForm(TransactionCase):
                          line_ids=[(0, 0, {'bed_id': bed.id, 'bed_ids': [(6, 0, bed.ids)]})])
         self.assertEqual(resa.proposed_bed_ids._origin, g2.bed_ids[2:])
 
+    def test_bed_fill_uses_small_free_rooms(self):
+        """Site, 2 personnes acceptant d'être réparties, aucune chambre
+        partielle, deux chambres libres d'1 lit : ces 2 chambres sont
+        proposées (et non une chambre de 2 lits). La réception garde sa règle
+        (chambre libre de 2 lits)."""
+        Room = self.env['hotel.room']
+        fl = self.floor.id
+        s1 = Room.create({'name': 'RF-S1', 'capacity': 1, 'floor_id': fl})
+        s2 = Room.create({'name': 'RF-S2', 'capacity': 1, 'floor_id': fl})
+        fill = self._new(guest_count=2, floor_id=fl, bed_placement='fill').proposed_bed_ids._origin
+        self.assertEqual(fill, self.r2.bed_ids)
+        together = self._new(guest_count=2, floor_id=fl,
+                             bed_placement='together').proposed_bed_ids._origin
+        self.assertEqual(together, self.r2.bed_ids)
+        # Site : même règle quand le client accepte d'être réparti
+        (s1 | s2 | self.r2 | self.r3).write({'website_published': True})
+        site = Room._hotel_website_proposal(self.ci, self.co, 2, 'bed', separate=True)
+        self.assertEqual(site['beds'], s1.bed_ids | s2.bed_ids)
+        site = Room._hotel_website_proposal(self.ci, self.co, 2, 'bed', separate=False)
+        self.assertEqual(site['beds'], self.r2.bed_ids)
+
     def test_bed_free_rooms_only_without_partial(self):
         """Aucune chambre partielle à l'étage : chambres libres (lits = N + i)."""
         self.assertEqual(self._new(guest_count=2, floor_id=self.floor.id,
