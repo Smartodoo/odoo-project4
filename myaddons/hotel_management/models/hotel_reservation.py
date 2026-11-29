@@ -128,8 +128,9 @@ class HotelReservation(models.Model):
              "libres pour tout le groupe.")
     floor_id = fields.Many2one(
         'hotel.floor', string="Étage", tracking=True, index=True,
-        help="Seules les chambres / lits de cet étage sont proposés ; toutes les "
-             "chambres de la réservation doivent être à cet étage.")
+        help="Facultatif. Renseigné : seules les chambres / lits de cet étage "
+             "sont proposés et toutes les chambres de la réservation doivent être "
+             "à cet étage. Vide : tous les étages sont proposés.")
     guest_count = fields.Integer(
         string="Personnes", compute='_compute_guest_count',
         inverse='_inverse_guest_count', store=True, readonly=False,
@@ -350,14 +351,14 @@ class HotelReservation(models.Model):
     def _onchange_dates_free_only(self):
         """Nouvelles dates : seuls les lits / chambres libres sur la nouvelle
         période restent dans la réservation. Ceux déjà pris par une autre
-        réservation (brouillon compris, comme pour les propositions) sur ces
-        dates sont retirés, avec un avertissement."""
+        réservation confirmée (ou client arrivé) sur ces dates sont retirés,
+        avec un avertissement."""
         if not (self.checkin and self.checkout and self.checkout > self.checkin):
             return
         origin = self._origin if self._origin else False
         removed = []
         to_remove = self.env['hotel.reservation.line']
-        for line in self.line_ids.with_context(hotel_include_draft=True):
+        for line in self.line_ids:
             if not line.room_id:
                 continue
             if self.booking_type == 'bed':
@@ -620,7 +621,8 @@ class HotelReservation(models.Model):
                  'room_type_id.capacity',
                  'guest_count', 'children', 'line_ids.room_id', 'line_ids.bed_ids')
     def _compute_proposed(self):
-        """Chambres / lits proposés dans les lignes, seulement à l'étage choisi :
+        """Chambres / lits proposés dans les lignes, à l'étage choisi (tous les
+        étages si aucun n'est saisi) :
         par chambre, les chambres totalement vides de capacité = celle du type
         de chambre choisi si elle est renseignée, sinon personnes + i ;
         par lit, selon le placement (voir _hotel_ordered_free_beds) : d'abord

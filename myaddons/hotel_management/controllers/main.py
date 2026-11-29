@@ -223,7 +223,7 @@ class HotelWebsite(http.Controller):
     def hotel_booking_submit(self, **post):
         """Envoi de la demande : la chambre / les lits choisis doivent faire
         partie des propositions du système pour la formule (recalculées ici :
-        brouillons compris, chambres publiées seulement)."""
+        chambres publiées seulement ; un brouillon ne bloque rien)."""
         if not post.get('type_id'):
             # ancien formulaire (sans formule) : type le moins cher du mode
             rtype = request.env['hotel.room.type'].sudo()._hotel_cheapest(
@@ -314,7 +314,8 @@ class HotelWebsite(http.Controller):
             birthdate=birthdate, street=street, city=city)
         if booking_type == 'bed':
             lines = [(0, 0, {'room_id': bed.room_id.id, 'bed_id': bed.id}) for bed in beds]
-            floor = beds.room_id.floor_id[:1]
+            # Étage renseigné seulement si tous les lits sont au même étage
+            floor = beds.room_id.floor_id if len(beds.room_id.floor_id) == 1 else False
         else:
             lines = [(0, 0, {'room_id': room.id})]
             floor = room.floor_id
@@ -326,7 +327,7 @@ class HotelWebsite(http.Controller):
             'source': 'website',
             'booking_type': booking_type,
             'room_type_id': room_type.id,
-            'floor_id': floor.id,
+            'floor_id': floor.id if floor else False,
             'bed_placement': 'fill' if values['separate'] else 'together',
             'note': note,
             'line_ids': lines,
@@ -337,7 +338,7 @@ class HotelWebsite(http.Controller):
         # Réservation en ligne laissée en BROUILLON : l'hôtel la vérifie,
         # complète l'identité du client puis la confirme lui-même (bouton
         # Confirmer, puis « Envoyer confirmation » pour l'e-mail au client).
-        # Le brouillon bloque déjà la chambre / les lits sur le site.
+        # Un brouillon ne bloque rien : la confirmation refusera un conflit.
         # Le client reçoit tout de suite un e-mail « demande reçue ».
         try:
             reservation._send_request_received_mails()

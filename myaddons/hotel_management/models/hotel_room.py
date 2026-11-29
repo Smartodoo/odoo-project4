@@ -586,7 +586,6 @@ class HotelRoom(models.Model):
                                 domain=None):
         """Location « par chambre » : seules les chambres libres en entier
         (aucun lit loué, pas en maintenance) sur la période."""
-        self = self.with_context(hotel_include_draft=True)
         rooms = self.search((domain or []) + [
             ('maintenance', '=', False)])
         if not (checkin and checkout and checkout > checkin):
@@ -601,7 +600,6 @@ class HotelRoom(models.Model):
         « partiellement réservées » (des lits pris, d'autres encore libres).
         `taken_beds` = lits déjà choisis dans la réservation en cours (ils
         comptent comme pris). Renvoie [(chambre, lits libres, partielle)]."""
-        self = self.with_context(hotel_include_draft=True)
         taken_beds = taken_beds or self.env['hotel.bed']
         rooms = self.search((domain or []) + [
             ('maintenance', '=', False)])
@@ -735,16 +733,17 @@ class HotelRoom(models.Model):
     def _hotel_website_proposal(self, checkin, checkout, guests, booking_type,
                                 room_type=False, separate=False):
         """Ce que le site propose pour une formule (type de chambre) : mêmes
-        règles que la réception, chambres publiées seulement, étage choisi
-        automatiquement.
+        règles que la réception sans étage saisi (tous les étages), chambres
+        publiées seulement. Le client choisit ensuite parmi les chambres
+        proposées (photos, équipements).
           - par chambre : chambres totalement vides de capacité = celle du type
             (si renseignée) sinon personnes + i, pouvant loger le groupe ;
-          - par lit : pour chaque étage, la proposition de la réception
-            (placement « compléter » si le client accepte d'être séparé, sinon
-            « ensemble ») ; l'étage retenu est le meilleur (trous des chambres
-            partielles, puis chambre partielle, puis chambre libre).
-        Renvoie {'rooms', 'beds', 'floor'} (vides si complet)."""
-        Room = self.sudo().with_context(hotel_include_draft=True)
+          - par lit : la proposition de la réception (placement « compléter »
+            si le client accepte d'être séparé, sinon « ensemble ») ; sans
+            séparation, le groupe doit tenir dans une seule chambre.
+        Renvoie {'rooms', 'beds', 'floor'} (vides si complet ; 'floor' = l'étage
+        commun aux chambres proposées, sinon vide)."""
+        Room = self.sudo()
         published = [('website_published', '=', True)]
         result = {'rooms': Room.browse(), 'beds': self.env['hotel.bed'].sudo().browse(),
                   'floor': self.env['hotel.floor'].sudo().browse()}
@@ -759,21 +758,13 @@ class HotelRoom(models.Model):
                 lambda r: (r.capacity or len(r.bed_ids.filtered('active'))) >= guests)
             return result
         placement = 'fill' if separate and guests > 1 else 'together'
-        rank = {'fill': 0, 'partial': 1, 'free': 2, 'fallback': 3}
-        best = None
-        floors = Room.search(published).mapped('floor_id')
-        for floor in floors.sorted(lambda f: (f.sequence, f.name or '', f.id)):
-            beds, kind = Room._hotel_bed_proposal(
-                checkin, checkout, False, guests,
-                domain=published + [('floor_id', '=', floor.id)], placement=placement)
-            if len(beds) < guests:
-                continue
-            if kind == 'fallback' and placement != 'fill':
-                continue  # le groupe ne tient pas dans une seule chambre
-            if best is None or rank[kind] < rank[best[1]]:
-                best = (beds, kind, floor)
-        if best:
-            result.update(beds=best[0], rooms=best[0].room_id, floor=best[2])
+        beds, kind = Room._hotel_bed_proposal(
+            checkin, checkout, False, guests, domain=published, placement=placement)
+        if len(beds) < guests or (kind == 'fallback' and placement != 'fill'):
+            return result  # complet, ou le groupe ne tient pas dans une seule chambre
+        floors = beds.room_id.floor_id
+        result.update(beds=beds, rooms=beds.room_id,
+                      floor=floors if len(floors) == 1 else floors.browse())
         return result
 
     @api.model
@@ -864,11 +855,10 @@ class HotelRoom(models.Model):
         }
 
     def _hotel_blocking_states(self):
-        """États de réservation qui occupent une chambre / un lit. Pour les
-        propositions (contexte `hotel_include_draft`), une réservation en
-        brouillon compte aussi : ce qui est déjà pris n'est plus proposé."""
-        if self.env.context.get('hotel_include_draft'):
-            return ('draft', 'confirmed', 'checkin')
+        """États de réservation qui occupent une chambre / un lit : confirmée
+        ou client arrivé. Un brouillon ne bloque rien (réception comme site) :
+        ses chambres / lits restent proposés aux autres réservations ; la
+        confirmation refuse ensuite toute surréservation."""
         return ('confirmed', 'checkin')
 
     def is_available(self, checkin, checkout, ignore_reservation=False):

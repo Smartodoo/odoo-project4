@@ -7,8 +7,9 @@ from odoo.tests import Form, HttpCase, TransactionCase, tagged
 
 @tagged('post_install', '-at_install')
 class TestReceptionRules(TransactionCase):
-    """Remboursement à part, remise client supprimée, chambres / lits déjà
-    pris non proposés (même en brouillon), envoi groupé des confirmations."""
+    """Remboursement à part, remise client supprimée, chambres / lits pris
+    par une réservation confirmée non proposés (un brouillon ne bloque rien),
+    envoi groupé des confirmations."""
 
     @classmethod
     def setUpClass(cls):
@@ -142,25 +143,47 @@ class TestReceptionRules(TransactionCase):
         view = self.env.ref('hotel_management.view_partner_hotel_rates_list').arch
         self.assertNotIn('hotel_discount', view)
 
-    # --- Déjà pris (même en brouillon) = non proposé -------------------------
-    def test_draft_blocks_proposals(self):
+    # --- Brouillon = ne bloque rien ; confirmée = non proposé ---------------
+    def test_draft_does_not_block_proposals(self):
         Resa = self.env['hotel.reservation']
         (self.env['hotel.room'].search([]) - self.room - self.dorm).write(
             {'technical_state': 'out_of_service'})
+        draft = self._resa()  # brouillon sur RR-1
         new = Resa.new({'checkin': self.ci, 'checkout': self.co, 'booking_type': 'room'})
         self.assertIn(self.room, new.proposed_room_ids._origin)
-        self._resa()  # brouillon sur RR-1
+        draft.action_confirm()
         new = Resa.new({'checkin': self.ci, 'checkout': self.co, 'booking_type': 'room'})
         self.assertNotIn(self.room, new.proposed_room_ids._origin)
 
         bed = self.dorm.bed_ids[0]
-        self._resa(booking_type='bed', line_ids=[(0, 0, {'bed_id': bed.id})])  # brouillon
+        draft_bed = self._resa(booking_type='bed', line_ids=[(0, 0, {'bed_id': bed.id})])
+        new = Resa.new({'checkin': self.ci, 'checkout': self.co, 'booking_type': 'bed',
+                        'guest_count': len(self.dorm.bed_ids)})
+        self.assertIn(bed, new.proposed_bed_ids._origin)
+        draft_bed.action_confirm()
         new = Resa.new({'checkin': self.ci, 'checkout': self.co, 'booking_type': 'bed',
                         'guest_count': len(self.dorm.bed_ids) - 1})
         proposed = new.proposed_bed_ids._origin
         self.assertNotIn(bed, proposed)
         # Dortoir entamé avec autant de lits libres que de personnes : ses lits restants
         self.assertEqual(proposed[:len(self.dorm.bed_ids) - 1], self.dorm.bed_ids[1:])
+
+    def test_no_floor_proposes_all_floors(self):
+        """Étage non saisi : les chambres de tous les étages sont proposées ;
+        étage saisi : seulement celles de cet étage."""
+        Floor = self.env['hotel.floor']
+        f1, f2 = Floor.create({'name': 'Etage T1'}), Floor.create({'name': 'Etage T2'})
+        self.room.floor_id = f1
+        other = self.room.copy({'name': 'RR-F2', 'floor_id': f2.id})
+        rooms = self.room | other
+        (self.env['hotel.room'].search([]) - rooms).write({'technical_state': 'out_of_service'})
+        Resa = self.env['hotel.reservation']
+        new = Resa.new({'checkin': self.ci, 'checkout': self.co, 'booking_type': 'room'})
+        self.assertFalse(new.floor_id)
+        self.assertEqual(new.proposed_room_ids._origin & rooms, rooms)
+        new = Resa.new({'checkin': self.ci, 'checkout': self.co, 'booking_type': 'room',
+                        'floor_id': f2.id})
+        self.assertEqual(new.proposed_room_ids._origin & rooms, other)
 
     def test_taken_not_proposed_without_checkout(self):
         """Nouvelle réservation, départ pas encore saisi (seule l'arrivée est
@@ -241,6 +264,17 @@ class TestReceptionMailUi(HttpCase):
     def test_list_send_mail_button(self):
         """Liste des réservations : cocher 2 réservations -> « Envoyer mail »."""
         self.env.ref('base.user_admin').password = 'admin'
+        # Données propres au test (la base peut être vide)
+        room = self.env['hotel.room'].create({'name': 'UI-MAIL', 'capacity': 2})
+        partner = self.env['res.partner'].create({
+            'name': 'Client UI mail', 'email': 'uimail@example.com'})
+        start = fields.Date.today() + timedelta(days=970)
+        for i in range(2):
+            self.env['hotel.reservation'].create({
+                'partner_id': partner.id,
+                'checkin': start + timedelta(days=3 * i),
+                'checkout': start + timedelta(days=3 * i + 1),
+                'line_ids': [(0, 0, {'room_id': room.id, 'price_unit': 1000})]})
         self.browser_js(
             '/odoo/action-hotel_management.action_hotel_reservation',
             """

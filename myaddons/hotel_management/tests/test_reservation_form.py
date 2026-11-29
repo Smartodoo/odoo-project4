@@ -530,7 +530,7 @@ class TestReservationForm(TransactionCase):
         self.assertEqual(f.room_type_id, self.type_dorm)
 
     def test_floor_filters_and_is_checked(self):
-        """Étage : obligatoire dans le formulaire, filtre les propositions,
+        """Étage : facultatif dans le formulaire, filtre les propositions,
         chambres d'un autre étage refusées."""
         from odoo.exceptions import ValidationError
         Floor = self.env['hotel.floor']
@@ -543,7 +543,8 @@ class TestReservationForm(TransactionCase):
         proposed = self._new(guest_count=2, floor_id=f2.id).proposed_bed_ids._origin
         self.assertEqual(proposed, other.bed_ids)
         arch = self.env['hotel.reservation'].get_view(view_type='form')['arch']
-        self.assertRegex(arch, r'name="floor_id"[^>]*required=')
+        # Étage facultatif (vide = tous les étages proposés)
+        self.assertNotRegex(arch, r'name="floor_id"[^>]*required=')
         with self.assertRaises(ValidationError):
             self.env['hotel.reservation'].create({
                 'partner_id': self.partner.id, 'checkin': self.ci, 'checkout': self.co,

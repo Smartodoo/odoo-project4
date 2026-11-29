@@ -104,7 +104,7 @@
                             <field name="bed_placement" widget="radio" invisible="booking_type != 'bed'"/>
                             <field name="room_type_id" placeholder="Type le moins cher"
                                    options="{'no_create': True, 'no_open': True}"/>
-                            <field name="floor_id" required="state not in ('cancel', 'checkout')"
+                            <field name="floor_id" placeholder="Tous les étages"
                                    options="{'no_create': True, 'no_open': True}"/>
                             <field name="adults"/>
                             <field name="children"/>
