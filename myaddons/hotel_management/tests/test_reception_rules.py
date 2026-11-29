@@ -168,6 +168,35 @@ class TestReceptionRules(TransactionCase):
         # Dortoir entamé avec autant de lits libres que de personnes : ses lits restants
         self.assertEqual(proposed[:len(self.dorm.bed_ids) - 1], self.dorm.bed_ids[1:])
 
+    def test_website_draft_blocks_site_only(self):
+        """Réservation en ligne en brouillon : ses lits ne sont plus proposés
+        sur le site (ils le restent à la réception) ; annulée, ils reviennent."""
+        Room = self.env['hotel.room']
+        self.dorm.website_published = True
+        bed = self.dorm.bed_ids[0]
+
+        def site_beds():
+            return Room._hotel_website_proposal(
+                self.ci, self.co, 1, 'bed', separate=False)['beds']
+
+        def site_free():
+            return Room.with_context(hotel_website=True).browse(
+                self.dorm.id).bookable_beds(self.ci, self.co)
+
+        online = self._resa(booking_type='bed', source='website',
+                            line_ids=[(0, 0, {'bed_id': bed.id})])
+        self.assertEqual(online.state, 'draft')
+        self.assertNotIn(bed, site_free())
+        self.assertNotIn(bed, site_beds())
+        # Réception : le brouillon ne bloque pas
+        self.assertIn(bed, self.dorm.bookable_beds(self.ci, self.co))
+        # Brouillon saisi à la réception : ne bloque pas le site non plus
+        online.source = 'direct'
+        self.assertIn(bed, site_free())
+        online.source = 'website'
+        online.action_cancel()
+        self.assertIn(bed, site_free())
+
     def test_no_floor_proposes_all_floors(self):
         """Étage non saisi : les chambres de tous les étages sont proposées ;
         étage saisi : seulement celles de cet étage."""

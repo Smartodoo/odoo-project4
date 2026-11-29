@@ -223,7 +223,7 @@ class HotelWebsite(http.Controller):
     def hotel_booking_submit(self, **post):
         """Envoi de la demande : la chambre / les lits choisis doivent faire
         partie des propositions du système pour la formule (recalculées ici :
-        chambres publiées seulement ; un brouillon ne bloque rien)."""
+        chambres publiées seulement ; les résas en ligne en brouillon bloquent)."""
         if not post.get('type_id'):
             # ancien formulaire (sans formule) : type le moins cher du mode
             rtype = request.env['hotel.room.type'].sudo()._hotel_cheapest(
@@ -338,7 +338,8 @@ class HotelWebsite(http.Controller):
         # Réservation en ligne laissée en BROUILLON : l'hôtel la vérifie,
         # complète l'identité du client puis la confirme lui-même (bouton
         # Confirmer, puis « Envoyer confirmation » pour l'e-mail au client).
-        # Un brouillon ne bloque rien : la confirmation refusera un conflit.
+        # Sur le site, ce brouillon bloque ses lits / sa chambre (pas à la
+        # réception) jusqu'à confirmation ou annulation.
         # Le client reçoit tout de suite un e-mail « demande reçue ».
         try:
             reservation._send_request_received_mails()

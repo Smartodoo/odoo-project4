@@ -172,7 +172,7 @@ class HotelBed(models.Model):
             return False
         domain = [
             ('room_id', '=', self.room_id.id),
-            ('state', 'in', self.room_id._hotel_blocking_states()),
+            *self.room_id._hotel_blocking_domain(),
             ('checkin', '<', checkout),
             ('checkout', '>', checkin),
         ]

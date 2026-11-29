@@ -328,7 +328,7 @@
                                     <p class="text-muted small">
                                         Lits proposés pour votre séjour<t t-if="separate">, éventuellement
                                         dans des chambres différentes</t><t t-else="">, dans une même chambre</t>.
-                                        Comparez les chambres (étage, équipements) et choisissez vos lits.
+                                        Comparez les chambres (équipements) et choisissez vos lits.
                                     </p>
                                     <div t-if="booking_type == 'bed' and guests &gt; 1" class="mb-3">
                                         <a t-if="not separate" class="small"
@@ -347,7 +347,7 @@
                                                 <div>
                                                     <strong>Chambre <t t-out="room.name"/></strong>
                                                     <div class="text-muted small">
-                                                        <t t-out="room.capacity"/> lits<t t-if="room.floor_id"> · <t t-out="room.floor_id.name"/></t>
+                                                        <t t-out="room.capacity"/> lits
                                                     </div>
                                                     <div t-if="room.amenity_ids" class="o_hotel_amenities">
                                                         <t t-foreach="room.amenity_ids" t-as="am">
@@ -375,8 +375,8 @@
                                 <t t-else="">
                                     <h4>Choisissez votre chambre</h4>
                                     <p class="text-muted small">
-                                        Chambres proposées pour votre séjour : comparez l'étage et les
-                                        équipements, puis choisissez celle qui vous convient.
+                                        Chambres proposées pour votre séjour : comparez les équipements,
+                                        puis choisissez celle qui vous convient.
                                     </p>
                                     <t t-foreach="proposal['rooms']" t-as="room">
                                         <input class="btn-check" type="radio" name="room_id"
@@ -389,7 +389,7 @@
                                             <div>
                                                 <strong>Chambre <t t-out="room.name"/></strong>
                                                 <div class="text-muted small">
-                                                    <i class="oi oi-filled me-1" data-icon="person"/><t t-out="room.capacity"/> pers.<t t-if="room.floor_id"> · <t t-out="room.floor_id.name"/></t>
+                                                    <i class="oi oi-filled me-1" data-icon="person"/><t t-out="room.capacity"/> pers.
                                                 </div>
                                                 <div class="o_hotel_amenities">
                                                     <t t-foreach="room.amenity_ids" t-as="am">

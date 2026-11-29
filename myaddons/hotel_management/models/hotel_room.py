@@ -734,8 +734,10 @@ class HotelRoom(models.Model):
                                 room_type=False, separate=False):
         """Ce que le site propose pour une formule (type de chambre) : mêmes
         règles que la réception sans étage saisi (tous les étages), chambres
-        publiées seulement. Le client choisit ensuite parmi les chambres
-        proposées (photos, équipements).
+        publiées seulement ; en plus, les chambres / lits d'une réservation en
+        ligne en brouillon ne sont pas proposés (libérés si elle est annulée).
+        Le client choisit ensuite parmi les chambres proposées (photos,
+        équipements).
           - par chambre : chambres totalement vides de capacité = celle du type
             (si renseignée) sinon personnes + i, pouvant loger le groupe ;
           - par lit : la proposition de la réception (placement « compléter »
@@ -743,7 +745,8 @@ class HotelRoom(models.Model):
             séparation, le groupe doit tenir dans une seule chambre.
         Renvoie {'rooms', 'beds', 'floor'} (vides si complet ; 'floor' = l'étage
         commun aux chambres proposées, sinon vide)."""
-        Room = self.sudo()
+        # Site : les réservations en ligne en brouillon bloquent aussi
+        Room = self.sudo().with_context(hotel_website=True)
         published = [('website_published', '=', True)]
         result = {'rooms': Room.browse(), 'beds': self.env['hotel.bed'].sudo().browse(),
                   'floor': self.env['hotel.floor'].sudo().browse()}
@@ -856,10 +859,22 @@ class HotelRoom(models.Model):
 
     def _hotel_blocking_states(self):
         """États de réservation qui occupent une chambre / un lit : confirmée
-        ou client arrivé. Un brouillon ne bloque rien (réception comme site) :
-        ses chambres / lits restent proposés aux autres réservations ; la
+        ou client arrivé. Un brouillon ne bloque rien à la réception : ses
+        chambres / lits restent proposés aux autres réservations ; la
         confirmation refuse ensuite toute surréservation."""
         return ('confirmed', 'checkin')
+
+    def _hotel_blocking_domain(self):
+        """Domaine (sur hotel.reservation.line) des lignes qui occupent une
+        chambre / un lit. Sur le site web (contexte `hotel_website`), une
+        réservation EN LIGNE en brouillon bloque aussi ses chambres / lits,
+        jusqu'à sa confirmation ou son annulation ; les brouillons saisis à
+        la réception ne bloquent pas."""
+        states = self._hotel_blocking_states()
+        if self.env.context.get('hotel_website'):
+            return ['|', ('state', 'in', states),
+                    '&', ('state', '=', 'draft'), ('reservation_id.source', '=', 'website')]
+        return [('state', 'in', states)]
 
     def is_available(self, checkin, checkout, ignore_reservation=False):
         """Renvoie True si la chambre est libre sur la période [checkin, checkout[."""
@@ -868,7 +883,7 @@ class HotelRoom(models.Model):
             return False
         domain = [
             ('room_id', '=', self.id),
-            ('state', 'in', self._hotel_blocking_states()),
+            *self._hotel_blocking_domain(),
             ('checkin', '<', checkout),
             ('checkout', '>', checkin),
         ]
