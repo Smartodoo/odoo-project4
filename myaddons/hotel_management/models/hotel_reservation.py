@@ -120,10 +120,11 @@ class HotelReservation(models.Model):
     bed_placement = fields.Selection([
         ('fill', 'Compléter les chambres (lits séparés)'),
         ('together', 'Ensemble dans une même chambre'),
-    ], string="Placement", default='fill', required=True, tracking=True,
+    ], string="Placement", default='together', required=True, tracking=True,
         help="Location par lit.\n"
              "Compléter les chambres : d'abord les lits restants des chambres "
-             "partiellement occupées, quitte à séparer le groupe.\n"
+             "partiellement occupées, puis les petites chambres libres, quitte "
+             "à séparer le groupe.\n"
              "Ensemble : une chambre partiellement occupée ayant assez de lits "
              "libres pour tout le groupe.")
     floor_id = fields.Many2one(

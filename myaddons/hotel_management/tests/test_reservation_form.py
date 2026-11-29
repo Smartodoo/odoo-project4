@@ -240,16 +240,17 @@ class TestReservationForm(TransactionCase):
         self.assertEqual(resa.proposed_bed_ids._origin, g2.bed_ids[2:])
 
     def test_bed_fill_uses_small_free_rooms(self):
-        """Site, 2 personnes acceptant d'être réparties, aucune chambre
-        partielle, deux chambres libres d'1 lit : ces 2 chambres sont
-        proposées (et non une chambre de 2 lits). La réception garde sa règle
-        (chambre libre de 2 lits)."""
+        """2 personnes acceptant d'être réparties (« Compléter »), aucune
+        chambre partielle, deux chambres libres d'1 lit : ces 2 chambres sont
+        proposées (et non une chambre de 2 lits), à la réception comme sur le
+        site. « Ensemble » (défaut) garde la chambre de 2 lits."""
         Room = self.env['hotel.room']
         fl = self.floor.id
         s1 = Room.create({'name': 'RF-S1', 'capacity': 1, 'floor_id': fl})
         s2 = Room.create({'name': 'RF-S2', 'capacity': 1, 'floor_id': fl})
         fill = self._new(guest_count=2, floor_id=fl, bed_placement='fill').proposed_bed_ids._origin
-        self.assertEqual(fill, self.r2.bed_ids)
+        self.assertEqual(fill, s1.bed_ids | s2.bed_ids)
+        self.assertEqual(self.env['hotel.reservation'].new({}).bed_placement, 'together')
         together = self._new(guest_count=2, floor_id=fl,
                              bed_placement='together').proposed_bed_ids._origin
         self.assertEqual(together, self.r2.bed_ids)
