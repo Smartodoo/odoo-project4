@@ -275,11 +275,14 @@ class TestBookingTypeWebsite(WebsiteCommon, HttpCase):
         self._book_bed(self.room_a.bed_ids[1])
         self._book_bed(self.room_b.bed_ids[0])
         gaps = self.room_a.bed_ids[2] | self.room_b.bed_ids[1]
-        # ensemble : aucune chambre partielle de 2 lits libres -> dernier
-        # recours interdit (le groupe ne tient pas dans une chambre partielle)
+        # ensemble : aucune chambre partielle de 2 lits libres -> chambre
+        # entièrement libre de 2 lits (C), pas les trous
         page = self._book_page('bed', 2)
-        self.assertIn('Plus de disponibilité', page)
-        self.assertNotIn('id="bed_%s"' % self.room_c.bed_ids[0].id, page)
+        self.assertNotIn('Plus de disponibilité', page)
+        for bed in self.room_c.bed_ids:
+            self.assertIn('id="bed_%s"' % bed.id, page)
+        for bed in gaps:
+            self.assertNotIn('id="bed_%s"' % bed.id, page)
         # séparés : les deux trous (chambres différentes)
         page = self._book_page('bed', 2, separate=True)
         for bed in gaps:

@@ -678,8 +678,8 @@ class HotelRoom(models.Model):
             règle 'together'. Même règle à la réception et sur le site.
           - placement 'together' (même chambre) : chambres partielles dont les
             lits libres = N + i, i = 0, 1, 2… (plus petite valeur trouvée).
-        Les chambres totalement libres ne sont proposées que s'il n'existe
-        aucune chambre partielle (lits = N + i). Seul le premier groupe
+        Les chambres totalement libres ne sont proposées que si aucune
+        chambre partielle ne loge le groupe (lits = N + i). Seul le premier groupe
         trouvé est proposé. En dernier recours (rien ne loge le groupe) :
         tous les lits libres, chambres partielles d'abord.
         `taken_beds` = lits déjà choisis dans la réservation en cours : ils
@@ -734,12 +734,14 @@ class HotelRoom(models.Model):
                 count += len(o[1])
             if count >= remaining:
                 return beds_of(chosen, ordered=True), 'fill'
-        group = partials or [o for o in offer if not o[2]]
-        fits = [o for o in group if len(o[1]) >= remaining]
+        # Chambres partielles qui logent le groupe ; sinon chambres libres
+        fits, kind = [o for o in partials if len(o[1]) >= remaining], 'partial'
+        if not fits:
+            fits, kind = [o for o in offer if not o[2] and len(o[1]) >= remaining], 'free'
         if fits:
             size = min(len(o[1]) for o in fits)  # N + i, i le plus petit
             return (beds_of([o for o in fits if len(o[1]) == size]),
-                    'grouped' if grouped else ('partial' if partials else 'free'))
+                    'grouped' if grouped else kind)
         # Rien ne loge le groupe : tous les lits libres, partielles d'abord
         beds = self.env['hotel.bed']
         for o in sorted(offer, key=lambda o: (not o[2], -len(o[1])) + key(o)):

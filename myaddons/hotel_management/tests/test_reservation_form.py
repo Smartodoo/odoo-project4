@@ -172,9 +172,9 @@ class TestReservationForm(TransactionCase):
 
     def test_bed_partial_rooms_before_free_rooms(self):
         """Par lit : une chambre partiellement occupée passe avant une chambre
-        libre, même si elle a plus de lits libres que de personnes ; tant
-        qu'il existe une chambre partielle, les chambres libres ne sont
-        proposées qu'en dernier recours."""
+        libre, même si elle a plus de lits libres que de personnes ; si aucune
+        partielle ne loge le groupe, la chambre libre qui le loge est
+        proposée."""
         Room = self.env['hotel.room']
         self.r2.technical_state = 'out_of_service'
         big = Room.create({'name': 'RF-B3', 'capacity': 3, 'floor_id': self.floor.id})
@@ -187,9 +187,12 @@ class TestReservationForm(TransactionCase):
                          .proposed_bed_ids._origin, self.r3.bed_ids[1:])
         self.assertEqual(self._new(guest_count=2, floor_id=self.floor.id)
                          .proposed_bed_ids._origin, self.r3.bed_ids[1:])
-        # 3 personnes : la partielle ne suffit plus -> dernier recours, tous
-        # les lits libres, la partielle d'abord
+        # 3 personnes : la partielle ne suffit plus -> chambre libre de 3 lits
         beds = self._new(guest_count=3, floor_id=self.floor.id).proposed_bed_ids._origin
+        self.assertEqual(beds, big.bed_ids)
+        # 4 personnes : rien ne loge le groupe -> dernier recours, tous les
+        # lits libres, la partielle d'abord
+        beds = self._new(guest_count=4, floor_id=self.floor.id).proposed_bed_ids._origin
         self.assertEqual(beds, self.r3.bed_ids[1:] | big.bed_ids)
         self.assertEqual(beds[:2], self.r3.bed_ids[1:])
 
@@ -227,8 +230,11 @@ class TestReservationForm(TransactionCase):
         self.assertEqual(beds, gaps | p3.bed_ids[1:])
         self.assertEqual(beds[-2:], p3.bed_ids[1:])   # plus petits trous d'abord
         # 3 personnes, « ensemble » : aucune partielle de 3 lits libres ->
-        # dernier recours, tous les lits libres, partielles d'abord
-        beds = proposed(3, 'together')
+        # chambre entièrement libre de 3 lits (r3)
+        self.assertEqual(proposed(3, 'together'), self.r3.bed_ids)
+        # 4 personnes, « ensemble » : rien ne loge le groupe -> dernier
+        # recours, tous les lits libres, partielles d'abord
+        beds = proposed(4, 'together')
         self.assertTrue(self.r3.bed_ids <= beds)
         self.assertEqual(beds[:4], p3.bed_ids[1:] | gaps)
         # 1 personne, « compléter » : pas de trou < 1 -> partielle à 1 lit libre
@@ -296,6 +302,23 @@ class TestReservationForm(TransactionCase):
         self.assertEqual(Room._hotel_bed_proposal(
             self.ci, self.co, False, 2, domain=[('floor_id', '=', fl)],
             placement='fill')[1], 'fill')
+
+    def test_together_free_room_when_partials_too_small(self):
+        """« Ensemble », chambres partielles avec 1 seul lit libre chacune :
+        la chambre entièrement libre de 2 lits est proposée (réception et
+        site), au lieu du dernier recours / formule indisponible."""
+        Room = self.env['hotel.room']
+        fl = self.floor.id
+        a = Room.create({'name': 'RF-T1', 'capacity': 2, 'floor_id': fl})
+        b = Room.create({'name': 'RF-T2', 'capacity': 3, 'floor_id': fl})
+        self._book_beds(a.bed_ids[:1])            # a : 1 lit libre
+        self._book_beds(b.bed_ids[:2])            # b : 1 lit libre
+        beds = self._new(guest_count=2, floor_id=fl,
+                         bed_placement='together').proposed_bed_ids._origin
+        self.assertEqual(beds, self.r2.bed_ids)
+        (a | b | self.r2 | self.r3).write({'website_published': True})
+        site = Room._hotel_website_proposal(self.ci, self.co, 2, 'bed', separate=False)
+        self.assertEqual(site['beds'], self.r2.bed_ids)
 
     def test_bed_free_rooms_only_without_partial(self):
         """Aucune chambre partielle à l'étage : chambres libres (lits = N + i)."""
