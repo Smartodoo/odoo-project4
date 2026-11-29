@@ -261,6 +261,42 @@ class TestReservationForm(TransactionCase):
         site = Room._hotel_website_proposal(self.ci, self.co, 2, 'bed', separate=False)
         self.assertEqual(site['beds'], self.r2.bed_ids)
 
+    def test_fill_switches_to_together(self):
+        """« Compléter » : aucune chambre partielle avec moins de lits libres
+        que de personnes, mais une partielle avec assez de lits -> bascule
+        automatique sur « Ensemble » (réception : champ modifié ; site :
+        plus de séparation)."""
+        Room = self.env['hotel.room']
+        fl = self.floor.id
+        p = Room.create({'name': 'RF-PG', 'capacity': 3, 'floor_id': fl})
+        s1 = Room.create({'name': 'RF-SG1', 'capacity': 1, 'floor_id': fl})
+        s2 = Room.create({'name': 'RF-SG2', 'capacity': 1, 'floor_id': fl})
+        self._book_beds(p.bed_ids[:1])            # p : 2 lits libres
+        beds, kind = Room._hotel_bed_proposal(
+            self.ci, self.co, False, 2, domain=[('floor_id', '=', fl)], placement='fill')
+        self.assertEqual(kind, 'grouped')
+        self.assertEqual(beds, p.bed_ids[1:])
+        f = Form(self.env['hotel.reservation'])
+        f.partner_id = self.partner
+        f.checkin = self.ci
+        f.checkout = self.co
+        f.booking_type = 'bed'
+        f.floor_id = self.floor
+        f.adults = 2
+        f.bed_placement = 'fill'
+        self.assertEqual(f.bed_placement, 'together')
+        # Site, client acceptant d'être réparti : même bascule
+        (p | s1 | s2).write({'website_published': True})
+        site = Room._hotel_website_proposal(self.ci, self.co, 2, 'bed', separate=True)
+        self.assertTrue(site['grouped'])
+        self.assertEqual(site['beds'], p.bed_ids[1:])
+        # Un trou d'1 lit existe : « Compléter » reste « Compléter »
+        g = Room.create({'name': 'RF-GG', 'capacity': 2, 'floor_id': fl})
+        self._book_beds(g.bed_ids[:1])
+        self.assertEqual(Room._hotel_bed_proposal(
+            self.ci, self.co, False, 2, domain=[('floor_id', '=', fl)],
+            placement='fill')[1], 'fill')
+
     def test_bed_free_rooms_only_without_partial(self):
         """Aucune chambre partielle à l'étage : chambres libres (lits = N + i)."""
         self.assertEqual(self._new(guest_count=2, floor_id=self.floor.id,

@@ -546,6 +546,31 @@ class HotelReservation(models.Model):
             return {'warning': {'title': _("Capacité du type de chambre dépassée"),
                                 'message': message}}
 
+    @api.onchange('bed_placement', 'checkin', 'checkout', 'guest_count', 'adults',
+                  'children', 'floor_id', 'booking_type')
+    def _onchange_bed_placement_grouped(self):
+        """« Compléter les chambres » sans chambre partielle à compléter (moins
+        de lits libres que de personnes), mais avec une chambre partielle
+        pouvant loger tout le groupe : le placement passe automatiquement sur
+        « Ensemble dans une même chambre »."""
+        if self.booking_type != 'bed' or self.bed_placement != 'fill':
+            return
+        checkin, checkout = self._proposal_period()
+        domain = [('floor_id', '=', self.floor_id.id)] if self.floor_id else None
+        kind = self.env['hotel.room']._hotel_bed_proposal(
+            checkin, checkout, self._origin if self._origin else False,
+            max(self.guest_count or 1, 1), self.line_ids.bed_ids._origin, domain,
+            placement='fill')[1]
+        if kind == 'grouped':
+            self.bed_placement = 'together'
+            return {'warning': {
+                'type': 'notification',
+                'title': _("Placement : ensemble"),
+                'message': _("Une chambre partiellement occupée peut loger tout le "
+                             "groupe : placement passé sur « Ensemble dans une même "
+                             "chambre »."),
+            }}
+
     @api.onchange('floor_id')
     def _onchange_floor_id(self):
         """Changement d'étage : les chambres / lits d'un autre étage sont retirés."""

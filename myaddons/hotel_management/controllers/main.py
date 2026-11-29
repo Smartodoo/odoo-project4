@@ -136,6 +136,11 @@ class HotelWebsite(http.Controller):
             proposal = request.env['hotel.room'].sudo()._hotel_website_proposal(
                 ci, co, guests, booking_type, room_type, separate)
             unit, total = self._type_price(room_type, ci, co, guests, booking_type)
+        # « Réparti » sans chambre à compléter mais une chambre partielle qui
+        # loge tout le groupe : bascule automatique sur « une même chambre »
+        grouped = bool(separate and proposal.get('grouped'))
+        if grouped:
+            separate = False
         beds_by_room = [(room, proposal['beds'].filtered(lambda b, r=room: b.room_id == r))
                         for room in proposal['rooms']] if booking_type == 'bed' else []
         values = {
@@ -149,6 +154,7 @@ class HotelWebsite(http.Controller):
             'guests': guests,
             'booking_type': booking_type,
             'separate': separate,
+            'grouped': grouped,
             'unit': unit,
             'total': total,
             'currency': request.env.company.currency_id,

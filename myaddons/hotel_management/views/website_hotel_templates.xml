@@ -330,7 +330,11 @@
                                         dans des chambres différentes</t><t t-else="">, dans une même chambre</t>.
                                         Comparez les chambres (équipements) et choisissez vos lits.
                                     </p>
-                                    <div t-if="booking_type == 'bed' and guests &gt; 1" class="mb-3">
+                                    <div t-if="grouped" class="alert alert-info small py-2">
+                                        Bonne nouvelle : une chambre peut vous accueillir tous ensemble,
+                                        vous ne serez donc pas séparés.
+                                    </div>
+                                    <div t-if="booking_type == 'bed' and guests &gt; 1 and not grouped" class="mb-3">
                                         <a t-if="not separate" class="small"
                                            t-attf-href="/hotel/book?type_id=#{room_type.id}&amp;#{type_qs}&amp;separate=1">
                                             J'accepte d'être réparti dans des chambres différentes</a>

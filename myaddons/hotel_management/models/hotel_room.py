@@ -684,9 +684,13 @@ class HotelRoom(models.Model):
         tous les lits libres, chambres partielles d'abord.
         `taken_beds` = lits déjà choisis dans la réservation en cours : ils
         comptent comme placés.
+        Cas particulier de 'fill' : aucune chambre partielle avec moins de N
+        lits libres, mais une chambre partielle avec N lits libres ou plus ->
+        bascule automatique en 'together' (nature 'grouped').
         Renvoie (lits, nature) ; nature : 'fill' (trous des chambres
-        partielles), 'partial' (une chambre partielle), 'free' (chambre libre),
-        'fallback' (dernier recours)."""
+        partielles), 'partial' (une chambre partielle), 'grouped' (« Compléter »
+        basculé en « Ensemble »), 'free' (chambre libre), 'fallback' (dernier
+        recours)."""
         taken_beds = taken_beds or self.env['hotel.bed']
         remaining = max(guests - len(taken_beds), 1)
         # Occupation réelle (autres réservations) : sans les lits en cours de choix
@@ -708,12 +712,20 @@ class HotelRoom(models.Model):
                 beds += entry[1].sorted(lambda b: b.name or '')
             return beds
 
+        grouped = False
         if placement == 'fill':
             def small_first(entries):
                 return sorted([o for o in entries if len(o[1]) < remaining],
                               key=lambda o: (len(o[1]),) + key(o))
+            partial_gaps = small_first(partials)
+            if not partial_gaps and any(len(o[1]) >= remaining for o in partials):
+                # Aucun « trou » à combler mais une chambre partielle loge tout
+                # le groupe : on passe automatiquement en « Ensemble ».
+                grouped = True
+                placement = 'together'
+        if placement == 'fill':
             # trous des chambres partielles, puis petites chambres libres
-            gaps = small_first(partials) + small_first([o for o in offer if not o[2]])
+            gaps = partial_gaps + small_first([o for o in offer if not o[2]])
             chosen, count = [], 0
             for o in gaps:
                 if count >= remaining:
@@ -727,7 +739,7 @@ class HotelRoom(models.Model):
         if fits:
             size = min(len(o[1]) for o in fits)  # N + i, i le plus petit
             return (beds_of([o for o in fits if len(o[1]) == size]),
-                    'partial' if partials else 'free')
+                    'grouped' if grouped else ('partial' if partials else 'free'))
         # Rien ne loge le groupe : tous les lits libres, partielles d'abord
         beds = self.env['hotel.bed']
         for o in sorted(offer, key=lambda o: (not o[2], -len(o[1])) + key(o)):
@@ -771,7 +783,7 @@ class HotelRoom(models.Model):
         if len(beds) < guests or (kind == 'fallback' and placement != 'fill'):
             return result  # complet, ou le groupe ne tient pas dans une seule chambre
         floors = beds.room_id.floor_id
-        result.update(beds=beds, rooms=beds.room_id,
+        result.update(beds=beds, rooms=beds.room_id, grouped=kind == 'grouped',
                       floor=floors if len(floors) == 1 else floors.browse())
         return result
 
