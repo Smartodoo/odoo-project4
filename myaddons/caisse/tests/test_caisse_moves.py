@@ -218,7 +218,8 @@ class TestCaisseExpenses(TransactionCase):
         purchases = Journal.search(domain + eval(self.env.ref('caisse.action_caisse_achats').domain))
         self.assertEqual(purchases.mapped('amount_out'), [900])
         ins = Journal.search(domain + eval(self.env.ref('caisse.action_caisse_entrees').domain))
-        self.assertEqual(ins.mapped('kind'), ['in'])
+        # Fond de caisse (saisi à l'ouverture) + entrée manuelle
+        self.assertEqual(sorted(ins.mapped('kind')), ['float', 'in'])
         outs = Journal.search(domain + eval(self.env.ref('caisse.action_caisse_sorties').domain))
         self.assertEqual(outs.mapped('kind'), ['out'])
         self.assertEqual(session.total_spent, 200 + 900 + 100)
