@@ -1,6 +1,20 @@
 import base64
+import io
+
+from PIL import Image
 
 from odoo import api, fields, models, tools
+from odoo.tools import BinaryBytes
+
+# Photos fournies avec le module (static/src/img/photos, licence CC0 /
+# domaine public, voir SOURCES.txt) : posées seulement là où il n'y a pas
+# encore de vraie photo, pour que le site ne montre jamais d'image vide.
+HOTEL_PHOTOS = {
+    'dortoir_femmes': ['dortoir_femmes_1', 'dortoir_femmes_2'],
+    'dortoir': ['dortoir_mixte_1', 'dortoir_mixte_2', 'dortoir_mixte_3'],
+    'famil': ['chambre_familiale_1', 'chambre_familiale_2', 'chambre_familiale_3'],
+    'room': ['chambre_privee_1', 'chambre_privee_2', 'chambre_privee_3'],
+}
 
 
 class Website(models.Model):
@@ -55,3 +69,78 @@ class Website(models.Model):
             missing = {f: defaults[f] for f in text_fields if not website[f] and defaults.get(f)}
             if missing:
                 website.write(missing)
+
+    # ------------------------------------------------------------------
+    # Photos du site
+    # ------------------------------------------------------------------
+    @api.model
+    def _hotel_photo(self, name):
+        with tools.file_open('hotel_management/static/src/img/photos/%s.jpg' % name, 'rb') as f:
+            return BinaryBytes(f.read(), filename='%s.jpg' % name)
+
+    @api.model
+    def _hotel_has_photo(self, value):
+        """Vraie photo : image lisible, qui n'est pas un des dessins posés par
+        les premières versions du module (PNG 800x560 très légers)."""
+        if not value:
+            return False
+        try:
+            raw = bytes(value.content) if hasattr(value, 'content') else bytes(value)
+            image = Image.open(io.BytesIO(raw))
+            image.verify()
+        except Exception:
+            return False
+        is_drawing = image.format == 'PNG' and image.size == (800, 560) and len(raw) < 15000
+        return not is_drawing
+
+    @api.model
+    def _hotel_photo_set(self, name, dorm=False):
+        """Série de photos selon le nom (dortoir femmes, dortoir, familiale,
+        privée) ou, à défaut, dortoir si ``dorm`` sinon chambre privée."""
+        key = (name or '').lower()
+        if 'dortoir' in key and ('femme' in key or 'fille' in key):
+            return HOTEL_PHOTOS['dortoir_femmes']
+        if 'dortoir' in key or 'dorm' in key:
+            return HOTEL_PHOTOS['dortoir']
+        if 'famil' in key:
+            return HOTEL_PHOTOS['famil']
+        if 'priv' in key or 'double' in key or 'simple' in key:
+            return HOTEL_PHOTOS['room']
+        return HOTEL_PHOTOS['dortoir' if dorm else 'room']
+
+    @api.model
+    def _hotel_setup_photos(self):
+        """Photos réelles sur les types de chambre, les chambres et la page
+        d'accueil, uniquement là où il n'y en a pas (ou une image abîmée) :
+        les photos déjà saisies par l'auberge ne sont jamais remplacées."""
+        cache = {}
+
+        def photo(name):
+            if name not in cache:
+                cache[name] = self._hotel_photo(name)
+            return cache[name]
+
+        for rtype in self.env['hotel.room.type'].sudo().with_context(active_test=False).search([]):
+            if not self._hotel_has_photo(rtype.image):
+                rtype.image = photo(self._hotel_photo_set(rtype.name, not rtype.room_price)[0])
+        counters = {}
+        rooms = self.env['hotel.room'].sudo().with_context(active_test=False).search([], order='name, id')
+        for room in rooms:
+            if self._hotel_has_photo(room.image):
+                continue
+            # Les chambres n'ont plus de type : grande chambre -> photo de dortoir
+            names = self._hotel_photo_set(room.name, room.capacity >= 3)
+            index = counters.get(tuple(names), 0)
+            counters[tuple(names)] = index + 1
+            room.image = photo(names[index % len(names)])
+        defaults = {
+            'hotel_home_image': 'dortoir_femmes_1',
+            'hotel_gallery_image_1': 'salon',
+            'hotel_gallery_image_2': 'chambre_privee_1',
+            'hotel_gallery_image_3': 'dortoir_mixte_1',
+        }
+        for website in self.sudo().search([]):
+            vals = {f: photo(n) for f, n in defaults.items()
+                    if not self._hotel_has_photo(website[f])}
+            if vals:
+                website.write(vals)

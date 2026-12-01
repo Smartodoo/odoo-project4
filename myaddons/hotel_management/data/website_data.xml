@@ -4,4 +4,6 @@
     <function model="website" name="_hotel_set_default_logo"/>
     <!-- En-tête transparent sur la page d'accueil -->
     <function model="website" name="_hotel_setup_homepage"/>
+    <!-- Photos réelles (CC0) là où il n'y a pas encore de photo -->
+    <function model="website" name="_hotel_setup_photos"/>
 </odoo>

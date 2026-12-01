@@ -1,0 +1,22 @@
+Photos du site de l'auberge — provenance (Wikimedia Commons)
+Toutes sont en CC0 ou dans le domaine public : usage libre, y compris commercial,
+sans obligation de citer l'auteur. Recadrées en 4:3 et réduites à 1280x960.
+
+Ce sont des photos d'illustration (pas l'auberge elle-même) : remplacez-les par
+vos propres photos dans Auberge > Chambres / Types de chambre et dans les
+réglages du site — le module ne remplace jamais une photo déjà saisie.
+
+dortoir_mixte_1.jpg      Ravensburg Veitsburg Jugendherberge 2012 03.jpg        (domaine public)
+dortoir_mixte_2.jpg      Ravensburg Veitsburg Jugendherberge 2012 05.jpg        (domaine public)
+dortoir_mixte_3.jpg      Dormitory in Guangao Cabin 2025-08-29.jpg              (CC0)
+dortoir_femmes_1.jpg     Ravensburg Veitsburg Jugendherberge 2012 06.jpg        (domaine public)
+dortoir_femmes_2.jpg     Bunks at Rainbow Lodge HK.jpg                          (CC0)
+chambre_privee_1.jpg     Bed in hotel room 2.jpg                                (CC0)
+chambre_privee_2.jpg     Bed in hotel room 5.jpg                                (CC0)
+chambre_privee_3.jpg     Room at Siamaze Hostel.jpg                             (CC0)
+chambre_familiale_1.jpg  Bed in hotel room 3.jpg                                (CC0)
+chambre_familiale_2.jpg  Twin room in a German youth hostel with single beds and wardrobe A.jpg (CC0)
+chambre_familiale_3.jpg  Twin room in a German youth hostel with single beds and wardrobe B.jpg (CC0)
+salon.jpg                Hostel Room Common Area.jpg                            (CC0)
+
+Source : https://commons.wikimedia.org/wiki/File:<nom du fichier>
