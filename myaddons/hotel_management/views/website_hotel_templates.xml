@@ -31,14 +31,6 @@
                                     <option value="bed" t-att-selected="booking_type == 'bed'">Lit en dortoir</option>
                                 </select>
                             </div>
-                            <div t-if="booking_type == 'bed' and guests &gt; 1"
-                                 class="o_hotel_search_field o_hotel_separate">
-                                <label class="d-flex align-items-center gap-2 mb-0">
-                                    <input type="checkbox" name="separate" value="1"
-                                           t-att-checked="'checked' if separate else None"/>
-                                    J'accepte d'être réparti dans des chambres différentes
-                                </label>
-                            </div>
                             <div class="o_hotel_search_field o_hotel_search_btn">
                                 <button type="submit" class="btn btn-primary">
                                     <i class="oi me-1" data-icon="search"/>Rechercher
@@ -65,19 +57,18 @@
                         <div class="alert alert-warning" t-out="error"/>
                     </t>
 
-                    <t t-if="dates_selected">
+                    <t t-if="dates_selected and booking_type == 'bed'">
+                        <h2 class="mb-3">Lits disponibles
+                            <small class="text-muted">du <t t-out="checkin"/> au <t t-out="checkout"/>
+                                · <t t-out="guests"/> pers. · <t t-out="nights"/> nuit(s)</small>
+                        </h2>
+                        <t t-call="hotel_management.book_form"/>
+                    </t>
+                    <t t-elif="dates_selected">
                         <h2 class="mb-3">Nos formules disponibles
                             <small class="text-muted">du <t t-out="checkin"/> au <t t-out="checkout"/>
                                 · <t t-out="guests"/> pers. · <t t-out="nights"/> nuit(s)</small>
                         </h2>
-                        <div t-if="booking_type == 'bed' and guests &gt; 1 and not separate"
-                             class="alert alert-info py-2">
-                            <i class="oi me-1" data-icon="group"/>
-                            Vous serez logés ensemble dans une même chambre. Plus de choix ?
-                            <a class="alert-link"
-                               t-attf-href="/hotel/rooms?#{type_qs}&amp;booking_type=bed&amp;separate=1">
-                                Acceptez d'être répartis dans des chambres différentes</a>.
-                        </div>
                         <div class="row" t-if="cards">
                             <t t-foreach="cards" t-as="card">
                                 <t t-set="rtype" t-value="card['type']"/>
@@ -86,7 +77,7 @@
                                         <div class="o_hotel_room_img">
                                             <t t-if="rtype.image">
                                                 <img t-attf-src="/web/image/hotel.room.type/#{rtype.id}/image"
-                                                     t-att-alt="rtype.name"/>
+                                                     t-att-alt="card['name']"/>
                                             </t>
                                             <t t-else="">
                                                 <div class="o_hotel_room_noimg"><i class="oi" t-att-data-icon="'bed' if booking_type == 'bed' else 'home'"/></div>
@@ -94,7 +85,7 @@
                                         </div>
                                         <div class="o_hotel_room_web_body">
                                             <div class="d-flex justify-content-between align-items-start">
-                                                <h4 class="mb-0" t-out="rtype.name"/>
+                                                <h4 class="mb-0" t-out="card['name']"/>
                                                 <span class="o_hotel_price text-end">
                                                     <span t-out="card['total']"
                                                           t-options='{"widget": "monetary", "display_currency": currency}'/>
@@ -118,7 +109,7 @@
                                                 </t>
                                             </div>
                                             <t t-if="card['available']">
-                                                <a t-attf-href="/hotel/book?type_id=#{rtype.id}&amp;#{type_qs}&amp;booking_type=#{booking_type}#{'&amp;separate=1' if separate else ''}"
+                                                <a t-attf-href="/hotel/book?type_id=#{rtype.id or ''}&amp;#{type_qs}&amp;booking_type=#{booking_type}"
                                                    class="btn btn-primary btn-sm w-100">
                                                     Choisir
                                                 </a>
@@ -134,9 +125,7 @@
                             </t>
                         </div>
                         <div t-if="not any(c['available'] for c in cards)" class="alert alert-info">
-                            Aucune disponibilité pour ces dates. Essayez d'autres dates
-                            <t t-if="booking_type == 'bed' and guests &gt; 1 and not separate">
-                                ou acceptez d'être répartis dans des chambres différentes</t>.
+                            Aucune disponibilité pour ces dates. Essayez d'autres dates.
                         </div>
                     </t>
                     <t t-else="">
@@ -292,16 +281,26 @@
             <div class="o_hotel_web">
                 <div class="container my-4">
                     <t t-set="type_qs" t-value="'checkin=%s&amp;checkout=%s&amp;guests=%s&amp;booking_type=%s' % (checkin or '', checkout or '', guests, booking_type or '')"/>
-                    <a t-attf-href="/hotel/rooms?#{type_qs}#{'&amp;separate=1' if separate else ''}"
+                    <a t-attf-href="/hotel/rooms?#{type_qs}"
                        class="btn btn-link px-0 mb-2">
-                        <i class="oi me-1" data-icon="chevron_left"/>Retour aux formules
+                        <i class="oi me-1" data-icon="chevron_left"/><t t-if="booking_type == 'bed'">Modifier la recherche</t><t t-else="">Retour aux formules</t>
                     </a>
-                    <h1 t-out="room_type.name"/>
+                    <h1 t-out="formula_name"/>
                     <p class="text-muted">
                         Du <t t-out="checkin"/> au <t t-out="checkout"/> · <t t-out="nights"/> nuit(s) ·
                         <t t-out="guests"/> personne(s) ·
                         <t t-if="booking_type == 'bed'">location au lit</t><t t-else="">chambre entière</t>
                     </p>
+                    <t t-call="hotel_management.book_form"/>
+                </div>
+            </div>
+        </t>
+    </template>
+
+    <!-- Choix des chambres / lits + formulaire client : page d'une formule
+         (par chambre) et directement la page de recherche (par lit). -->
+    <template id="book_form" name="Hôtel - Formulaire de réservation">
+                    <t t-set="type_qs" t-value="'checkin=%s&amp;checkout=%s&amp;guests=%s&amp;booking_type=%s' % (checkin or '', checkout or '', guests, booking_type or '')"/>
                     <div t-if="errors" class="alert alert-danger">
                         <ul class="mb-0">
                             <li t-foreach="errors" t-as="err" t-out="err"/>
@@ -309,39 +308,27 @@
                     </div>
                     <form method="post" action="/hotel/booking/submit" class="o_hotel_booking_form">
                         <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
-                        <input type="hidden" name="type_id" t-att-value="room_type.id"/>
+                        <input type="hidden" name="type_id" t-att-value="room_type.id or ''"/>
                         <input type="hidden" name="checkin" t-att-value="checkin"/>
                         <input type="hidden" name="checkout" t-att-value="checkout"/>
                         <input type="hidden" name="guests" t-att-value="guests"/>
                         <input type="hidden" name="booking_type" t-att-value="booking_type"/>
-                        <input t-if="separate" type="hidden" name="separate" value="1"/>
                         <div class="row">
                             <div class="col-lg-7">
                                 <t t-if="not proposal['rooms']">
                                     <div class="alert alert-warning">
-                                        Plus de disponibilité pour cette formule sur ces dates.
-                                        <a class="alert-link" t-attf-href="/hotel/rooms?#{type_qs}">Voir les autres formules</a>
+                                        <t t-if="booking_type == 'bed'">Pas assez de lits disponibles sur ces dates
+                                            pour <t t-out="guests"/> personne(s). Essayez d'autres dates.</t>
+                                        <t t-else="">Plus de disponibilité pour cette formule sur ces dates.
+                                        <a class="alert-link" t-attf-href="/hotel/rooms?#{type_qs}">Voir les autres formules</a></t>
                                     </div>
                                 </t>
                                 <t t-elif="booking_type == 'bed'">
                                     <h4>Choisissez <t t-out="guests"/> lit(s)</h4>
                                     <p class="text-muted small">
-                                        Lits proposés pour votre séjour<t t-if="separate">, éventuellement
-                                        dans des chambres différentes</t><t t-else="">, dans une même chambre</t>.
-                                        Comparez les chambres (équipements) et choisissez vos lits.
+                                        Lits proposés pour votre séjour. Comparez les chambres
+                                        (équipements) et choisissez vos lits.
                                     </p>
-                                    <div t-if="grouped" class="alert alert-info small py-2">
-                                        Bonne nouvelle : une chambre peut vous accueillir tous ensemble,
-                                        vous ne serez donc pas séparés.
-                                    </div>
-                                    <div t-if="booking_type == 'bed' and guests &gt; 1 and not grouped" class="mb-3">
-                                        <a t-if="not separate" class="small"
-                                           t-attf-href="/hotel/book?type_id=#{room_type.id}&amp;#{type_qs}&amp;separate=1">
-                                            J'accepte d'être réparti dans des chambres différentes</a>
-                                        <a t-else="" class="small"
-                                           t-attf-href="/hotel/book?type_id=#{room_type.id}&amp;#{type_qs}">
-                                            Je préfère être dans une même chambre</a>
-                                    </div>
                                     <t t-foreach="beds_by_room" t-as="rb">
                                         <t t-set="room" t-value="rb[0]"/>
                                         <div class="border rounded mb-3 p-3">
@@ -464,9 +451,6 @@
                             </div>
                         </div>
                     </form>
-                </div>
-            </div>
-        </t>
     </template>
 
     <!-- ================= CONFIRMATION ================= -->

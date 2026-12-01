@@ -16,6 +16,11 @@ class ResCompany(models.Model):
         string="Instructions de paiement de l'acompte",
         help="Coordonnées CCP / bancaires affichées au client après une "
              "réservation en ligne et dans l'e-mail de confirmation.")
+    hotel_bed_price = fields.Monetary(
+        string="Prix du lit / nuit", currency_field='currency_id',
+        help="Prix fixe d'une nuit pour UN lit, appliqué à toute location par "
+             "lit (réception et site web). Le type de chambre ne sert qu'à la "
+             "location par chambre.")
 
 
 class ResConfigSettings(models.TransientModel):
@@ -27,3 +32,5 @@ class ResConfigSettings(models.TransientModel):
         related='company_id.hotel_deposit_percent', readonly=False)
     hotel_deposit_instructions = fields.Text(
         related='company_id.hotel_deposit_instructions', readonly=False)
+    hotel_bed_price = fields.Monetary(
+        related='company_id.hotel_bed_price', readonly=False)

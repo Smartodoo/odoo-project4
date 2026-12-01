@@ -231,6 +231,12 @@
             <xpath expr="//form" position="inside">
                 <app data-string="Auberge" string="Auberge" name="hotel_management"
                      groups="hotel_management.group_hotel_manager">
+                    <block title="Tarifs" name="hotel_prices">
+                        <setting string="Prix du lit / nuit"
+                                 help="Prix fixe d'un lit pour toute location par lit (réception et site web). Les types de chambre ne fixent que le prix de la location par chambre.">
+                            <field name="hotel_bed_price" class="oe_inline"/>
+                        </setting>
+                    </block>
                     <block title="Facturation et acomptes" name="hotel_billing">
                         <setting string="Facturer automatiquement au départ"
                                  help="Au check-out, la facture du séjour est créée et validée ; les acomptes sont déduits.">

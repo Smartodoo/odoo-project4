@@ -2,7 +2,7 @@ import re
 from datetime import date
 
 from odoo import _, api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 
 # Modes de paiement de l'auberge (cahier des charges §8)
 HOTEL_PAYMENT_MODES = [
@@ -110,8 +110,18 @@ class AccountPayment(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        Resa = self.env['hotel.reservation']
         for vals in vals_list:
             self._hotel_normalize_card_vals(vals)
+            resa = Resa.browse(vals.get('hotel_reservation_id') or [])
+            # Après le départ : plus d'encaissement ; les remboursements
+            # (paiements sortants) restent possibles.
+            if resa and resa.sudo().state == 'checkout' \
+                    and vals.get('payment_type', 'inbound') != 'outbound':
+                raise UserError(_(
+                    "La réservation %s est terminée (check-out) : aucun "
+                    "encaissement ne peut plus y être enregistré (seul un "
+                    "remboursement reste possible).", resa.sudo().name))
         return super().create(vals_list)
 
     def write(self, vals):

@@ -31,15 +31,16 @@ class HotelWebsite(http.Controller):
         except ValueError:
             guests = 1
         booking_type = self._booking_type(kw)
-        # « accepter d'être séparés » : location au lit, plus d'une personne
-        separate = bool(kw.get('separate')) and booking_type == 'bed' and guests > 1
-        return checkin, checkout, guests, booking_type, separate
+        return checkin, checkout, guests, booking_type
 
     def _site_types(self, booking_type, guests=1):
-        """Formules proposées : types actifs ayant un prix pour le mode et
-        assez grands pour le groupe (capacité vide = pas de limite)."""
-        fname = 'bed_price' if booking_type == 'bed' else 'room_price'
-        return request.env['hotel.room.type'].sudo().search([(fname, '>', 0)]).filtered(
+        """Formules « par chambre » : types actifs ayant un prix chambre et
+        assez grands pour le groupe (capacité vide = pas de limite). Par lit :
+        aucun type (une seule offre, prix fixe du lit)."""
+        RoomType = request.env['hotel.room.type'].sudo()
+        if booking_type == 'bed':
+            return RoomType.browse()
+        return RoomType.search([('room_price', '>', 0)]).filtered(
             lambda t: not t.capacity or t.capacity >= guests)
 
     def _type_price(self, room_type, ci, co, guests, booking_type):
@@ -55,11 +56,12 @@ class HotelWebsite(http.Controller):
     @http.route(['/hotel', '/hotel/rooms'], type='http', auth='public',
                 website=True, sitemap=True)
     def hotel_rooms(self, **kw):
-        """Recherche : dates, personnes, chambre entière ou lit ; résultat =
-        formules (types de chambre) disponibles avec leur prix total. Le
-        client choisit ensuite sa chambre / ses lits parmi les propositions."""
+        """Recherche : dates, personnes, chambre entière ou lit. Par chambre :
+        formules (types de chambre) disponibles avec leur prix total, le client
+        choisit ensuite sa chambre. Par lit : pas de types, les chambres et
+        leurs lits proposés sont affichés directement (prix fixe du lit)."""
         Room = request.env['hotel.room'].sudo()
-        checkin, checkout, guests, booking_type, separate = self._search_params(kw)
+        checkin, checkout, guests, booking_type = self._search_params(kw)
         ci = self._parse_date(checkin)
         co = self._parse_date(checkout)
         error = None
@@ -73,22 +75,14 @@ class HotelWebsite(http.Controller):
                          "en dortoir) pour voir les disponibilités.")
             else:
                 dates_selected = True
-                bed_proposal = None
                 for rtype in self._site_types(booking_type, guests):
-                    if booking_type == 'bed':
-                        # par lit : la proposition ne dépend pas du type
-                        if bed_proposal is None:
-                            bed_proposal = Room._hotel_website_proposal(
-                                ci, co, guests, 'bed', rtype, separate)
-                        proposal = bed_proposal
-                    else:
-                        proposal = Room._hotel_website_proposal(ci, co, guests, 'room', rtype)
+                    proposal = Room._hotel_website_proposal(ci, co, guests, 'room', rtype)
                     unit, total = self._type_price(rtype, ci, co, guests, booking_type)
                     cards.append({
                         'type': rtype,
+                        'name': rtype.name,
                         'available': bool(proposal['rooms']),
-                        'count': len(proposal['beds'] if booking_type == 'bed'
-                                     else proposal['rooms']),
+                        'count': len(proposal['rooms']),
                         'unit': unit,
                         'total': total,
                     })
@@ -102,11 +96,15 @@ class HotelWebsite(http.Controller):
             'nights': (co - ci).days if dates_selected else 0,
             'guests': guests,
             'booking_type': booking_type,
-            'separate': separate,
             'error': error,
             'today': self._today_str(),
             'currency': request.env.company.currency_id,
         }
+        if dates_selected and booking_type == 'bed':
+            # par lit : pas de types de chambre, les chambres et leurs lits
+            # proposés sont affichés directement, avec le formulaire client
+            book = self._book_values(kw)
+            values.update({k: v for k, v in book.items() if k not in values})
         return request.render('hotel_management.rooms_page', values)
 
     def _booking_type(self, kw):
@@ -119,7 +117,7 @@ class HotelWebsite(http.Controller):
     def _book_values(self, kw, **extra):
         """Valeurs de la page de réservation d'une formule : chambres / lits
         proposés par le système, prix, formulaire client."""
-        checkin, checkout, guests, booking_type, separate = self._search_params(kw)
+        checkin, checkout, guests, booking_type = self._search_params(kw)
         ci = self._parse_date(checkin)
         co = self._parse_date(checkout)
         try:
@@ -131,20 +129,19 @@ class HotelWebsite(http.Controller):
         proposal = {'rooms': request.env['hotel.room'].sudo().browse(),
                     'beds': request.env['hotel.bed'].sudo().browse(), 'floor': False}
         unit = total = 0.0
-        valid = bool(room_type and booking_type and ci and co and co > ci)
+        # par lit : pas de type de chambre (offre unique, prix fixe du lit)
+        formula = booking_type == 'bed' or bool(room_type)
+        valid = bool(formula and booking_type and ci and co and co > ci)
         if valid:
             proposal = request.env['hotel.room'].sudo()._hotel_website_proposal(
-                ci, co, guests, booking_type, room_type, separate)
+                ci, co, guests, booking_type, room_type)
             unit, total = self._type_price(room_type, ci, co, guests, booking_type)
-        # « Réparti » sans chambre à compléter mais une chambre partielle qui
-        # loge tout le groupe : bascule automatique sur « une même chambre »
-        grouped = bool(separate and proposal.get('grouped'))
-        if grouped:
-            separate = False
         beds_by_room = [(room, proposal['beds'].filtered(lambda b, r=room: b.room_id == r))
                         for room in proposal['rooms']] if booking_type == 'bed' else []
         values = {
             'room_type': room_type,
+            'formula': formula,
+            'formula_name': room_type.name if room_type else "Lit en dortoir",
             'valid': valid,
             'proposal': proposal,
             'beds_by_room': beds_by_room,
@@ -153,8 +150,6 @@ class HotelWebsite(http.Controller):
             'nights': (co - ci).days if valid else 0,
             'guests': guests,
             'booking_type': booking_type,
-            'separate': separate,
-            'grouped': grouped,
             'unit': unit,
             'total': total,
             'currency': request.env.company.currency_id,
@@ -173,7 +168,7 @@ class HotelWebsite(http.Controller):
     @http.route(['/hotel/book'], type='http', auth='public', website=True, sitemap=False)
     def hotel_book(self, **kw):
         values = self._book_values(kw)
-        if not values['room_type']:
+        if not values['formula']:
             return request.redirect('/hotel/rooms')
         return request.render('hotel_management.book_page', values)
 
@@ -185,7 +180,7 @@ class HotelWebsite(http.Controller):
         room = room.sudo()
         if not room.website_published:
             return request.redirect('/hotel/rooms')
-        checkin, checkout, guests, booking_type, separate = self._search_params(kw)
+        checkin, checkout, guests, booking_type = self._search_params(kw)
         return request.render('hotel_management.room_detail_page', {
             'room': room, 'checkin': checkin, 'checkout': checkout, 'guests': guests,
             'booking_type': booking_type, 'today': self._today_str(),
@@ -229,9 +224,10 @@ class HotelWebsite(http.Controller):
     def hotel_booking_submit(self, **post):
         """Envoi de la demande : la chambre / les lits choisis doivent faire
         partie des propositions du système pour la formule (recalculées ici :
-        chambres publiées seulement ; les résas en ligne en brouillon bloquent)."""
-        if not post.get('type_id'):
-            # ancien formulaire (sans formule) : type le moins cher du mode
+        chambres publiées seulement ; les réservations non confirmées ne
+        bloquent rien)."""
+        if not post.get('type_id') and self._booking_type(post) != 'bed':
+            # ancien formulaire (sans formule) : type le moins cher
             rtype = request.env['hotel.room.type'].sudo()._hotel_cheapest(
                 self._booking_type(post) or 'room')
             post = dict(post, type_id=rtype.id, booking_type=self._booking_type(post) or 'room')
@@ -261,7 +257,7 @@ class HotelWebsite(http.Controller):
         beds = Bed.browse(bed_ids).exists()
 
         errors = []
-        if not room_type:
+        if not values['formula']:
             errors.append("Formule introuvable.")
         if not (ci and co and co > ci):
             errors.append("Les dates de séjour sont invalides.")
@@ -283,7 +279,7 @@ class HotelWebsite(http.Controller):
             errors.append("L'adresse est obligatoire.")
         if not email:
             errors.append("L'adresse e-mail est obligatoire.")
-        if room_type and ci and co and co > ci:
+        if values['formula'] and ci and co and co > ci:
             if booking_type == 'bed':
                 if not beds:
                     errors.append("Veuillez sélectionner vos lits.")
@@ -295,10 +291,6 @@ class HotelWebsite(http.Controller):
                     errors.append(
                         "Vous êtes %s personne(s) : sélectionnez exactement %s lit(s)."
                         % (guests, guests))
-                elif len(beds.room_id) > 1 and not values['separate']:
-                    errors.append(
-                        "Choisissez des lits dans une même chambre, ou cochez « J'accepte "
-                        "d'être réparti dans des chambres différentes ».")
             else:
                 if not room:
                     errors.append("Chambre introuvable.")
@@ -332,9 +324,8 @@ class HotelWebsite(http.Controller):
             'guest_count': guests,
             'source': 'website',
             'booking_type': booking_type,
-            'room_type_id': room_type.id,
+            'room_type_id': room_type.id if booking_type == 'room' else False,
             'floor_id': floor.id if floor else False,
-            'bed_placement': 'fill' if values['separate'] else 'together',
             'note': note,
             'line_ids': lines,
         })
@@ -344,8 +335,8 @@ class HotelWebsite(http.Controller):
         # Réservation en ligne laissée en BROUILLON : l'hôtel la vérifie,
         # complète l'identité du client puis la confirme lui-même (bouton
         # Confirmer, puis « Envoyer confirmation » pour l'e-mail au client).
-        # Sur le site, ce brouillon bloque ses lits / sa chambre (pas à la
-        # réception) jusqu'à confirmation ou annulation.
+        # Ce brouillon ne bloque rien : ses lits / sa chambre restent proposés
+        # (site et réception) tant qu'il n'est pas confirmé.
         # Le client reçoit tout de suite un e-mail « demande reçue ».
         try:
             reservation._send_request_received_mails()

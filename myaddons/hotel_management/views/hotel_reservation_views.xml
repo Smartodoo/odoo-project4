@@ -12,8 +12,8 @@
                             class="btn-primary" invisible="state != 'confirmed'"
                             help="Le client entre : la/les chambre(s) passent en « Occupée »."/>
                     <button name="action_checkout" string="Check-out" type="object"
-                            class="btn-primary" invisible="state != 'checkin'"
-                            help="Le client sort : la/les chambre(s) passent en « À nettoyer »."/>
+                            class="btn-primary" invisible="state != 'checkin' or amount_due &gt; 0"
+                            help="Le client sort (séjour entièrement payé) : la/les chambre(s) passent en « À nettoyer »."/>
                     <button name="action_cancel" string="Annuler" type="object"
                             invisible="state in ('checkout', 'cancel')"/>
                     <button name="%(hotel_management.action_hotel_reservation_mail_wizard)d"
@@ -28,7 +28,7 @@
                             invisible="state not in ('checkin', 'checkout') or invoice_count &gt; 0"/>
                     <button name="action_register_hotel_payment" string="Encaisser"
                             type="object" class="btn-primary" icon="payments"
-                            invisible="state == 'cancel' or amount_due &lt;= 0"
+                            invisible="state in ('cancel', 'checkout') or amount_due &lt;= 0"
                             help="Encaisser un acompte ou un paiement (espèces, carte, virement, chèque)."/>
                     <button name="action_refund_hotel_payment" string="Rembourser"
                             type="object" invisible="amount_paid &lt;= 0"
@@ -101,16 +101,15 @@
                         </group>
                         <group name="stay_rooms">
                             <field name="booking_type" widget="radio" options="{'horizontal': true}"/>
-                            <field name="bed_placement" widget="radio" invisible="booking_type != 'bed'"/>
                             <field name="room_type_id" placeholder="Type le moins cher"
+                                   invisible="booking_type == 'bed'"
                                    options="{'no_create': True, 'no_open': True}"/>
                             <field name="floor_id" placeholder="Tous les étages"
                                    options="{'no_create': True, 'no_open': True}"/>
                             <field name="adults"/>
                             <field name="children"/>
                             <field name="guest_count" readonly="1" force_save="1"/>
-                            <field name="places"/>
-                        </group>
+                            <field name="places"/>                        </group>
                     </group>
                     <!-- 2. Client principal = Adulte 1. Nom, prénom, naissance, téléphone,
                          adresse, type et n° de pièce obligatoires (sauf réservation
@@ -319,7 +318,6 @@
                                            domain="[('id', 'in', parent.proposed_bed_ids)]"
                                            context="{'hotel_proposal_order': parent.proposed_bed_order}"/>
                                     <field name="room_id" readonly="1" force_save="1"/>
-                                    <field name="room_type_id" readonly="1"/>
                                     <field name="nights" readonly="1"/>
                                     <field name="price_unit" widget="monetary" string="Prix / nuit"/>
                                     <field name="price_subtotal" widget="monetary" readonly="1"/>
@@ -418,7 +416,7 @@
                 <button name="action_checkin" type="object" string="Check-in"
                         icon="login" invisible="state != 'confirmed'"/>
                 <button name="action_checkout" type="object" string="Check-out"
-                        icon="logout" invisible="state != 'checkin'"/>
+                        icon="logout" invisible="state != 'checkin' or amount_due &gt; 0"/>
             </list>
         </field>
     </record>

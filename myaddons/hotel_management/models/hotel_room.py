@@ -80,8 +80,9 @@ class HotelRoom(models.Model):
         ('to_repair', 'À réparer'),
     ], string="État ménage", default='clean', required=True, tracking=True)
 
-    # Les prix sont portés par les types de chambre (choisi dans la
-    # réservation) : sur la chambre, simple « à partir de » (site web, tri).
+    # Prix chambre : portés par les types de chambre (choisi dans la
+    # réservation) ; prix lit : fixe (configuration). Sur la chambre, simple
+    # « à partir de » (site web, tri).
     whole_room_price = fields.Monetary(
         string="Prix chambre à partir de", currency_field='currency_id',
         compute='_compute_whole_room_price')
@@ -631,15 +632,15 @@ class HotelRoom(models.Model):
 
     @api.model
     def _hotel_ordered_free_rooms(self, checkin, checkout, ignore_reservation=False,
-                                  guests=1, chosen=None, domain=None, capacity=0):
+                                  guests=1, chosen=None, domain=None):
         """Location « par chambre » : chambres totalement vides (aucun lit
         loué, pas en maintenance) sur la période et l'étage (`domain`), avec
         N = personnes restant à loger (hors chambres déjà choisies) : celles
         dont la capacité = N, sinon N + 1, N + 2… (seul ce groupe est
         proposé). Si aucune ne peut loger tout le groupe : toutes, de la plus
         grande à la plus petite (groupe à répartir).
-        `capacity` (capacité du type de chambre choisi, facultative) : seules
-        les chambres vides de cette capacité sont proposées."""
+        La capacité du type de chambre ne filtre pas les chambres : elle ne
+        fait que limiter le nombre de personnes de la réservation."""
         chosen = chosen or self.env['hotel.room']
 
         def size(room):
@@ -647,9 +648,6 @@ class HotelRoom(models.Model):
         remaining = max(guests - sum(size(r) for r in chosen), 1)
         rooms = self._hotel_whole_free_rooms(
             checkin, checkout, ignore_reservation, domain=domain) - chosen
-        if capacity:
-            return rooms.filtered(lambda r: size(r) == capacity).sorted(
-                lambda r: r.name or '')
         fitting = [size(r) for r in rooms if size(r) >= remaining]
         if fitting:
             target = min(fitting)  # N + i, i le plus petit
@@ -659,38 +657,26 @@ class HotelRoom(models.Model):
 
     @api.model
     def _hotel_ordered_free_beds(self, checkin, checkout, ignore_reservation=False,
-                                 guests=1, taken_beds=None, domain=None, placement='together'):
+                                 guests=1, taken_beds=None, domain=None):
         return self._hotel_bed_proposal(
-            checkin, checkout, ignore_reservation, guests, taken_beds, domain, placement)[0]
+            checkin, checkout, ignore_reservation, guests, taken_beds, domain)[0]
 
     @api.model
     def _hotel_bed_proposal(self, checkin, checkout, ignore_reservation=False,
-                            guests=1, taken_beds=None, domain=None, placement='together'):
+                            guests=1, taken_beds=None, domain=None):
         """Location « par lit », sur la période [checkin, checkout[ et l'étage
-        (`domain`), avec N = nombre de personnes restant à loger. Chambres
-        partielles = lits déjà loués par d'autres réservations, ou chambre
-        entamée par la réservation en cours.
-          - placement 'fill' (compléter les chambres, lits séparés) : d'abord
-            les lits des chambres partielles ayant MOINS de N lits libres, en
-            commençant par celles qui en ont le moins, puis les chambres
-            entièrement libres de MOINS de N lits (les plus petites d'abord),
-            jusqu'à loger tout le groupe ; si ces « trous » ne suffisent pas :
-            règle 'together'. Même règle à la réception et sur le site.
-          - placement 'together' (même chambre) : chambres partielles dont les
-            lits libres = N + i, i = 0, 1, 2… (plus petite valeur trouvée).
-        Les chambres totalement libres ne sont proposées que si aucune
-        chambre partielle ne loge le groupe (lits = N + i). Seul le premier groupe
-        trouvé est proposé. En dernier recours (rien ne loge le groupe) :
-        tous les lits libres, chambres partielles d'abord.
-        `taken_beds` = lits déjà choisis dans la réservation en cours : ils
-        comptent comme placés.
-        Cas particulier de 'fill' : aucune chambre partielle avec moins de N
-        lits libres, mais une chambre partielle avec N lits libres ou plus ->
-        bascule automatique en 'together' (nature 'grouped').
-        Renvoie (lits, nature) ; nature : 'fill' (trous des chambres
-        partielles), 'partial' (une chambre partielle), 'grouped' (« Compléter »
-        basculé en « Ensemble »), 'free' (chambre libre), 'fallback' (dernier
-        recours)."""
+        (`domain`). Même règle à la réception et sur le site :
+          1. les lits des chambres partiellement occupées, en ordre croissant
+             de lits libres (d'abord la chambre qui en a le moins ; à égalité,
+             par nom) ;
+          2. s'il n'y a aucune chambre partielle, ou si leurs lits libres ne
+             suffisent pas pour tout le groupe : les lits des chambres
+             entièrement vides, en ordre croissant de lits (puis par nom).
+        Chambre partielle = des lits déjà loués par d'autres réservations, ou
+        chambre entamée par la réservation en cours (`taken_beds` = lits déjà
+        choisis : ils comptent comme placés, leur chambre passe en premier).
+        Renvoie (lits, nature) ; nature : 'partial' (partielles seulement),
+        'mixed' (partielles complétées par des vides), 'free' (vides)."""
         taken_beds = taken_beds or self.env['hotel.bed']
         remaining = max(guests - len(taken_beds), 1)
         # Occupation réelle (autres réservations) : sans les lits en cours de choix
@@ -701,71 +687,42 @@ class HotelRoom(models.Model):
             if left:
                 started = bool(free & taken_beds)
                 offer.append((room, left, partial or started, started))
-        partials = [o for o in offer if o[2]]
 
-        def key(o):
-            return (not o[3], o[0].name or '')
+        def ascending(entries):
+            return sorted(entries, key=lambda o: (not o[3], len(o[1]), o[0].name or ''))
 
-        def beds_of(entries, ordered=False):
+        def beds_of(entries):
             beds = self.env['hotel.bed']
-            for entry in (entries if ordered else sorted(entries, key=key)):
+            for entry in entries:
                 beds += entry[1].sorted(lambda b: b.name or '')
             return beds
 
-        grouped = False
-        if placement == 'fill':
-            def small_first(entries):
-                return sorted([o for o in entries if len(o[1]) < remaining],
-                              key=lambda o: (len(o[1]),) + key(o))
-            partial_gaps = small_first(partials)
-            if not partial_gaps and any(len(o[1]) >= remaining for o in partials):
-                # Aucun « trou » à combler mais une chambre partielle loge tout
-                # le groupe : on passe automatiquement en « Ensemble ».
-                grouped = True
-                placement = 'together'
-        if placement == 'fill':
-            # trous des chambres partielles, puis petites chambres libres
-            gaps = partial_gaps + small_first([o for o in offer if not o[2]])
-            chosen, count = [], 0
-            for o in gaps:
-                if count >= remaining:
-                    break
-                chosen.append(o)
-                count += len(o[1])
-            if count >= remaining:
-                return beds_of(chosen, ordered=True), 'fill'
-        # Chambres partielles qui logent le groupe ; sinon chambres libres
-        fits, kind = [o for o in partials if len(o[1]) >= remaining], 'partial'
-        if not fits:
-            fits, kind = [o for o in offer if not o[2] and len(o[1]) >= remaining], 'free'
-        if fits:
-            size = min(len(o[1]) for o in fits)  # N + i, i le plus petit
-            return (beds_of([o for o in fits if len(o[1]) == size]),
-                    'grouped' if grouped else kind)
-        # Rien ne loge le groupe : tous les lits libres, partielles d'abord
-        beds = self.env['hotel.bed']
-        for o in sorted(offer, key=lambda o: (not o[2], -len(o[1])) + key(o)):
-            beds += o[1].sorted(lambda b: b.name or '')
-        return beds, 'fallback'
+        partials = ascending([o for o in offer if o[2]])
+        empties = ascending([o for o in offer if not o[2]])
+        if not partials:
+            return beds_of(empties), 'free'
+        if sum(len(o[1]) for o in partials) >= remaining:
+            return beds_of(partials), 'partial'
+        return beds_of(partials + empties), 'mixed'
 
     @api.model
     def _hotel_website_proposal(self, checkin, checkout, guests, booking_type,
-                                room_type=False, separate=False):
+                                room_type=False):
         """Ce que le site propose pour une formule (type de chambre) : mêmes
         règles que la réception sans étage saisi (tous les étages), chambres
-        publiées seulement ; en plus, les chambres / lits d'une réservation en
-        ligne en brouillon ne sont pas proposés (libérés si elle est annulée).
+        publiées seulement. Une réservation non confirmée (brouillon, en ligne
+        ou non) ne bloque rien : ses chambres / lits restent proposés.
         Le client choisit ensuite parmi les chambres proposées (photos,
         équipements).
-          - par chambre : chambres totalement vides de capacité = celle du type
-            (si renseignée) sinon personnes + i, pouvant loger le groupe ;
-          - par lit : la proposition de la réception (placement « compléter »
-            si le client accepte d'être séparé, sinon « ensemble ») ; sans
-            séparation, le groupe doit tenir dans une seule chambre.
+          - par chambre : chambres totalement vides de capacité = personnes
+            + i, pouvant loger le groupe (la capacité du type limite seulement
+            le nombre de personnes, cf. formules du site) ;
+          - par lit : la proposition de la réception (chambres partielles en
+            ordre croissant de lits libres, complétées si besoin par les
+            chambres vides) ; complet si moins de lits libres que de personnes.
         Renvoie {'rooms', 'beds', 'floor'} (vides si complet ; 'floor' = l'étage
         commun aux chambres proposées, sinon vide)."""
-        # Site : les réservations en ligne en brouillon bloquent aussi
-        Room = self.sudo().with_context(hotel_website=True)
+        Room = self.sudo()
         published = [('website_published', '=', True)]
         result = {'rooms': Room.browse(), 'beds': self.env['hotel.bed'].sudo().browse(),
                   'floor': self.env['hotel.floor'].sudo().browse()}
@@ -774,18 +731,16 @@ class HotelRoom(models.Model):
         guests = max(guests or 1, 1)
         if booking_type == 'room':
             rooms = Room._hotel_ordered_free_rooms(
-                checkin, checkout, False, guests, domain=published,
-                capacity=room_type.capacity if room_type else 0)
+                checkin, checkout, False, guests, domain=published)
             result['rooms'] = rooms.filtered(
                 lambda r: (r.capacity or len(r.bed_ids.filtered('active'))) >= guests)
             return result
-        placement = 'fill' if separate and guests > 1 else 'together'
-        beds, kind = Room._hotel_bed_proposal(
-            checkin, checkout, False, guests, domain=published, placement=placement)
-        if len(beds) < guests or (kind == 'fallback' and placement != 'fill'):
-            return result  # complet, ou le groupe ne tient pas dans une seule chambre
+        beds = Room._hotel_bed_proposal(
+            checkin, checkout, False, guests, domain=published)[0]
+        if len(beds) < guests:
+            return result  # complet
         floors = beds.room_id.floor_id
-        result.update(beds=beds, rooms=beds.room_id, grouped=kind == 'grouped',
+        result.update(beds=beds, rooms=beds.room_id,
                       floor=floors if len(floors) == 1 else floors.browse())
         return result
 
@@ -814,10 +769,13 @@ class HotelRoom(models.Model):
         Priorité (cahier des charges §5) :
           1. tarif spécial du client,
           2. tarif spécial de la période (tarif saisonnier),
-          3. prix du type de chambre choisi dans la réservation
-             (à défaut : le type le moins cher)."""
+          3. par chambre : prix du type de chambre choisi dans la réservation
+             (à défaut : le type le moins cher) ; par lit : prix fixe du lit
+             (Configuration > Prix du lit / nuit), sans type de chambre."""
         self.ensure_one()
         is_bed = booking_type == 'bed'
+        if is_bed:
+            room_type = False  # le type de chambre ne concerne que la location par chambre
         if partner:
             special = (partner.hotel_special_bed_price if is_bed
                        else partner.hotel_special_room_price)
@@ -828,9 +786,11 @@ class HotelRoom(models.Model):
             season_price = season.bed_price if is_bed else season.price
             if season and season_price:
                 return season_price
+        if is_bed:
+            return (self.company_id or self.env.company).hotel_bed_price
         if room_type:
-            return room_type.bed_price if is_bed else room_type.room_price
-        return self.bed_price if is_bed else self.room_price
+            return room_type.room_price
+        return self.room_price
 
     def _get_stay_unit_price(self, checkin, checkout, booking_type='room', partner=False,
                              room_type=False):
@@ -885,15 +845,11 @@ class HotelRoom(models.Model):
 
     def _hotel_blocking_domain(self):
         """Domaine (sur hotel.reservation.line) des lignes qui occupent une
-        chambre / un lit. Sur le site web (contexte `hotel_website`), une
-        réservation EN LIGNE en brouillon bloque aussi ses chambres / lits,
-        jusqu'à sa confirmation ou son annulation ; les brouillons saisis à
-        la réception ne bloquent pas."""
-        states = self._hotel_blocking_states()
-        if self.env.context.get('hotel_website'):
-            return ['|', ('state', 'in', states),
-                    '&', ('state', '=', 'draft'), ('reservation_id.source', '=', 'website')]
-        return [('state', 'in', states)]
+        chambre / un lit : réservations confirmées ou client arrivé. Un
+        brouillon (saisi à la réception ou envoyé du site) ne bloque rien, ni
+        à la réception ni sur le site ; la confirmation refuse ensuite toute
+        surréservation."""
+        return [('state', 'in', self._hotel_blocking_states())]
 
     def is_available(self, checkin, checkout, ignore_reservation=False):
         """Renvoie True si la chambre est libre sur la période [checkin, checkout[."""

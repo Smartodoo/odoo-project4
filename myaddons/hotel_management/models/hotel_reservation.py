@@ -115,18 +115,9 @@ class HotelReservation(models.Model):
         domain=[('guest_type', '=', 'child')], copy=False)
     room_type_id = fields.Many2one(
         'hotel.room.type', string="Type de chambre", tracking=True,
-        help="Fixe le prix de la réservation : « Prix chambre » du type pour une "
-             "location par chambre, « Prix lit » pour une location par lit.")
-    bed_placement = fields.Selection([
-        ('fill', 'Compléter les chambres (lits séparés)'),
-        ('together', 'Ensemble dans une même chambre'),
-    ], string="Placement", default='together', required=True, tracking=True,
-        help="Location par lit.\n"
-             "Compléter les chambres : d'abord les lits restants des chambres "
-             "partiellement occupées, puis les petites chambres libres, quitte "
-             "à séparer le groupe.\n"
-             "Ensemble : une chambre partiellement occupée ayant assez de lits "
-             "libres pour tout le groupe.")
+        help="Location par chambre uniquement : fixe le prix (« Prix chambre » du "
+             "type) et le nombre maximum de personnes (capacité du type). "
+             "Location par lit : pas de type, prix fixe du lit (Configuration).")
     floor_id = fields.Many2one(
         'hotel.floor', string="Étage", tracking=True, index=True,
         help="Facultatif. Renseigné : seules les chambres / lits de cet étage "
@@ -465,6 +456,11 @@ class HotelReservation(models.Model):
         self.ensure_one()
         if self.state == 'cancel' and not self.env.context.get('hotel_refund'):
             raise UserError(_("Impossible d'encaisser sur une réservation annulée."))
+        if self.state == 'checkout' and not self.env.context.get('hotel_refund'):
+            raise UserError(_(
+                "La réservation %s est terminée (check-out) : aucun encaissement "
+                "ne peut plus y être enregistré (seul un remboursement reste "
+                "possible).", self.name))
         if not self.partner_id:
             raise UserError(_("Renseignez le client avant d'encaisser."))
         return {
@@ -497,12 +493,15 @@ class HotelReservation(models.Model):
             'context': {'create': False},
         }
 
-    @api.constrains('deposit_amount', 'amount_total')
+    @api.constrains('deposit_amount', 'amount_paid', 'amount_total')
     def _check_deposit_not_above_total(self):
         for rec in self:
             # On ne contrôle que lorsqu'un total est connu (lignes saisies) :
             # un acompte encaissé avant d'ajouter les chambres reste permis.
-            if rec.amount_total and rec.deposit_amount > rec.amount_total + 0.01:
+            # Les remboursements sont déduits (net encaissé) : rembourser une
+            # partie puis solder le séjour avant le départ reste possible.
+            net_deposit = min(rec.deposit_amount, rec.amount_paid)
+            if rec.amount_total and net_deposit > rec.amount_total + 0.01:
                 raise ValidationError(_(
                     "L'acompte (%(deposit)s) ne peut pas dépasser le total du "
                     "séjour (%(total)s).",
@@ -524,6 +523,7 @@ class HotelReservation(models.Model):
         self.ensure_one()
         rtype = self.room_type_id
         if (rtype and rtype.capacity and self.state != 'cancel'
+                and self.booking_type == 'room'
                 and (self.guest_count or 0) > rtype.capacity):
             return _(
                 "Le nombre de personnes (%(guests)s) dépasse la capacité du type de "
@@ -532,44 +532,20 @@ class HotelReservation(models.Model):
                 guests=self.guest_count, type=rtype.name, capacity=rtype.capacity)
         return False
 
-    @api.constrains('guest_count', 'adults', 'children', 'room_type_id', 'state')
+    @api.constrains('guest_count', 'adults', 'children', 'room_type_id', 'state',
+                    'booking_type')
     def _check_room_type_capacity(self):
         for rec in self:
             message = rec._room_type_capacity_message()
             if message:
                 raise ValidationError(message)
 
-    @api.onchange('adults', 'children', 'guest_count', 'room_type_id')
+    @api.onchange('adults', 'children', 'guest_count', 'room_type_id', 'booking_type')
     def _onchange_room_type_capacity(self):
         message = self._room_type_capacity_message()
         if message:
             return {'warning': {'title': _("Capacité du type de chambre dépassée"),
                                 'message': message}}
-
-    @api.onchange('bed_placement', 'checkin', 'checkout', 'guest_count', 'adults',
-                  'children', 'floor_id', 'booking_type')
-    def _onchange_bed_placement_grouped(self):
-        """« Compléter les chambres » sans chambre partielle à compléter (moins
-        de lits libres que de personnes), mais avec une chambre partielle
-        pouvant loger tout le groupe : le placement passe automatiquement sur
-        « Ensemble dans une même chambre »."""
-        if self.booking_type != 'bed' or self.bed_placement != 'fill':
-            return
-        checkin, checkout = self._proposal_period()
-        domain = [('floor_id', '=', self.floor_id.id)] if self.floor_id else None
-        kind = self.env['hotel.room']._hotel_bed_proposal(
-            checkin, checkout, self._origin if self._origin else False,
-            max(self.guest_count or 1, 1), self.line_ids.bed_ids._origin, domain,
-            placement='fill')[1]
-        if kind == 'grouped':
-            self.bed_placement = 'together'
-            return {'warning': {
-                'type': 'notification',
-                'title': _("Placement : ensemble"),
-                'message': _("Une chambre partiellement occupée peut loger tout le "
-                             "groupe : placement passé sur « Ensemble dans une même "
-                             "chambre »."),
-            }}
 
     @api.onchange('floor_id')
     def _onchange_floor_id(self):
@@ -643,17 +619,17 @@ class HotelReservation(models.Model):
                 rec._check_guest_places()
                 rec._check_availability()
 
-    @api.depends('checkin', 'checkout', 'booking_type', 'bed_placement', 'floor_id',
-                 'room_type_id.capacity',
+    @api.depends('checkin', 'checkout', 'booking_type', 'floor_id',
                  'guest_count', 'children', 'line_ids.room_id', 'line_ids.bed_ids')
     def _compute_proposed(self):
         """Chambres / lits proposés dans les lignes, à l'étage choisi (tous les
         étages si aucun n'est saisi) :
-        par chambre, les chambres totalement vides de capacité = celle du type
-        de chambre choisi si elle est renseignée, sinon personnes + i ;
-        par lit, selon le placement (voir _hotel_ordered_free_beds) : d'abord
-        les chambres partiellement occupées (lits libres = personnes + i),
-        sinon les chambres libres (lits = personnes + i). Voir
+        par chambre, les chambres totalement vides de capacité = personnes + i
+        (la capacité du type de chambre ne limite que le nombre de personnes,
+        cf. _check_room_type_capacity) ;
+        par lit, les lits des chambres partiellement occupées en ordre
+        croissant de lits libres, complétés si besoin par les chambres vides
+        (sinon les chambres vides seules). Voir
         hotel.room._hotel_ordered_free_rooms / _hotel_ordered_free_beds."""
         Room = self.env['hotel.room']
         for rec in self:
@@ -663,16 +639,14 @@ class HotelReservation(models.Model):
             guests = max(rec.guest_count or 1, 1)
             if rec.booking_type == 'room':
                 rooms = Room._hotel_ordered_free_rooms(
-                    checkin, checkout, origin, guests, rec.line_ids.room_id._origin, domain,
-                    capacity=rec.room_type_id.capacity)
+                    checkin, checkout, origin, guests, rec.line_ids.room_id._origin, domain)
                 rec.proposed_room_ids = rooms
                 rec.proposed_room_order = ','.join(str(i) for i in rooms.ids)
                 rec.proposed_bed_ids = False
                 rec.proposed_bed_order = False
             else:
                 beds = Room._hotel_ordered_free_beds(
-                    checkin, checkout, origin, guests, rec.line_ids.bed_ids._origin, domain,
-                    placement=rec.bed_placement)
+                    checkin, checkout, origin, guests, rec.line_ids.bed_ids._origin, domain)
                 rec.proposed_room_ids = False
                 rec.proposed_room_order = False
                 rec.proposed_bed_ids = beds
@@ -742,8 +716,10 @@ class HotelReservation(models.Model):
         """Changement de type de location : les lignes sont converties.
         Par chambre -> par lit : une ligne par lit de chaque chambre ;
         par lit -> par chambre : une ligne par chambre (tous ses lits).
-        Le type de chambre choisi est conservé (aucun lien entre type de
-        location et type de chambre)."""
+        Le type de chambre ne concerne que la location par chambre : il est
+        vidé en passant par lit (prix fixe du lit)."""
+        if self.booking_type == 'bed':
+            self.room_type_id = False
         if not self.line_ids:
             return
         rooms = self.line_ids.room_id
@@ -1039,6 +1015,8 @@ class HotelReservation(models.Model):
             if vals.get('name', _('Nouveau')) == _('Nouveau'):
                 vals['name'] = self.env['ir.sequence'].next_by_code(
                     'hotel.reservation') or _('Nouveau')
+            if vals.get('booking_type') == 'bed':
+                vals['room_type_id'] = False  # pas de type de chambre au lit
         records = super().create(vals_list)
         records._check_bed_count()
         records._sync_guests()
@@ -1054,6 +1032,10 @@ class HotelReservation(models.Model):
         return records
 
     def write(self, vals):
+        if vals.get('booking_type') == 'bed':
+            vals = dict(vals, room_type_id=False)  # pas de type de chambre au lit
+        elif vals.get('room_type_id') and 'booking_type' not in vals                 and set(self.mapped('booking_type')) == {'bed'}:
+            vals = dict(vals, room_type_id=False)
         res = super().write(vals)
         if 'booking_type' in vals:
             self.line_ids._force_room_beds()
@@ -1143,6 +1125,14 @@ class HotelReservation(models.Model):
                     "Le départ (check-out) n'est possible que sur une réservation "
                     "enregistrée, client présent (%(name)s est « %(state)s »).",
                     name=rec.name, state=rec._state_label()))
+            # Les paiements ne sont plus possibles après le départ : le
+            # séjour doit être entièrement payé avant le check-out.
+            if rec.currency_id.compare_amounts(rec.amount_due, 0.0) > 0:
+                raise UserError(_(
+                    "Check-out impossible : la réservation %(name)s n'est pas "
+                    "entièrement payée (reste à payer : %(due)s %(cur)s).\n"
+                    "Encaissez le solde avant le départ.",
+                    name=rec.name, due=rec.amount_due, cur=rec.currency_id.symbol))
         Housekeeping = self.env['hotel.housekeeping']
         for rec in self:
             rec.state = 'checkout'
@@ -1591,7 +1581,8 @@ class HotelReservationLine(models.Model):
 
     def _apply_price(self):
         """Prix / nuit de la ligne : tarif spécial du client, sinon tarif
-        saisonnier nuit par nuit, sinon prix du type de chambre (chambre, ou lit × nb lits)."""
+        saisonnier nuit par nuit, sinon prix du type de chambre (par chambre)
+        ou prix fixe du lit × nb lits (par lit)."""
         if not self.room_id:
             return
         resa = self.reservation_id

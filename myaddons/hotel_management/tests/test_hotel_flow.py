@@ -17,8 +17,9 @@ class TestHotelFlow(TransactionCase):
         cls.today = fields.Date.context_today(cls.env['hotel.reservation'])
         cls.ci = cls.today + timedelta(days=500)
         cls.co = cls.ci + timedelta(days=3)
+        cls.env.company.hotel_bed_price = 2000  # prix fixe du lit (configuration)
         cls.rtype = cls.env['hotel.room.type'].create({
-            'name': 'Type test', 'room_price': 5000, 'bed_price': 2000})
+            'name': 'Type test', 'room_price': 5000})
         cls.floor = cls.env['hotel.floor'].create({'name': 'T étage'})
         cls.room = cls.env['hotel.room'].create({
             'name': 'T-01', 'capacity': 2, 'floor_id': cls.floor.id})
@@ -49,12 +50,18 @@ class TestHotelFlow(TransactionCase):
     def test_seasonal_and_special_prices(self):
         self.env['hotel.rate.season'].create({
             'name': 'Pic', 'date_start': self.ci, 'date_end': self.ci,
-            'room_type_id': self.rtype.id, 'price': 8000, 'bed_price': 3000})
+            'room_type_id': self.rtype.id, 'price': 8000, 'bed_price': 9999})
         rtype = self.rtype
         self.assertEqual(self.room._get_stay_unit_price(self.ci, self.co, 'room', room_type=rtype),
                          round((8000 + 5000 * 2) / 3, 2))
-        self.assertEqual(self.room._get_night_price(self.ci, 'bed', room_type=rtype), 3000)
-        self.assertEqual(self.room._get_night_price(self.co, 'bed', room_type=rtype), 2000)
+        # par lit : pas de type -> le tarif saisonnier d'un type ne joue pas
+        self.assertEqual(self.room._get_night_price(self.ci, 'bed', room_type=rtype), 2000)
+        # tarif saisonnier sans type : prix lit de la période
+        self.env['hotel.rate.season'].create({
+            'name': 'Pic global', 'date_start': self.ci, 'date_end': self.ci,
+            'price': 8000, 'bed_price': 3000})
+        self.assertEqual(self.room._get_night_price(self.ci, 'bed'), 3000)
+        self.assertEqual(self.room._get_night_price(self.co, 'bed'), 2000)
         self.partner.hotel_special_room_price = 4000
         self.assertEqual(self.room._get_night_price(self.ci, 'room', self.partner, rtype), 4000)
 
@@ -62,7 +69,7 @@ class TestHotelFlow(TransactionCase):
         """Le prix vient du type de chambre choisi dans la réservation ;
         changer de type recalcule les lignes."""
         other = self.env['hotel.room.type'].create({
-            'name': 'Type test 2', 'room_price': 7000, 'bed_price': 2500})
+            'name': 'Type test 2', 'room_price': 7000})
         ci = self.co + timedelta(days=30)
         resa = self.env['hotel.reservation'].create({
             'partner_id': self.partner.id, 'checkin': ci, 'checkout': ci + timedelta(days=2),
@@ -74,14 +81,25 @@ class TestHotelFlow(TransactionCase):
             form.room_type_id = other
         self.assertEqual(resa.line_ids.price_unit, 7000)
         self.assertEqual(resa.line_ids.room_type_id, other)
-        # par lit : prix lit du type
+        # par lit : pas de type de chambre, prix fixe du lit (configuration)
         bed_resa = self.env['hotel.reservation'].create({
             'partner_id': self.partner.id, 'checkin': ci + timedelta(days=5),
             'checkout': ci + timedelta(days=6), 'booking_type': 'bed',
             'room_type_id': other.id,
             'line_ids': [(0, 0, {'bed_id': self.room.bed_ids[0].id})]})
+        self.assertFalse(bed_resa.room_type_id)
+        bed_resa.line_ids._apply_price()
+        self.assertEqual(bed_resa.line_ids.price_unit, 2000)
+        bed_resa.room_type_id = other
+        self.assertFalse(bed_resa.room_type_id)
+        self.env.company.hotel_bed_price = 2500
         bed_resa.line_ids._apply_price()
         self.assertEqual(bed_resa.line_ids.price_unit, 2500)
+
+    def _pay_balance(self, resa):
+        """Solde le séjour (le check-out exige une réservation payée)."""
+        if resa.amount_due > 0:
+            self._pay(resa, 'cash', resa.amount_due)
 
     def test_full_stay(self):
         resa = self._reservation(discount_type='amount', discount_value=1000)
@@ -97,18 +115,35 @@ class TestHotelFlow(TransactionCase):
         self._pay(resa, 'card', 4000)
         self.assertEqual(resa.deposit_amount, 4000)
 
+        # Pas entièrement payée : check-out refusé
+        with self.assertRaises(UserError):
+            resa.action_checkout()
+        self.assertEqual(resa.state, 'checkin')
+        # Remboursement partiel puis solde : avant le départ
+        self._pay(resa, 'transfer', 500, hotel_refund=True)
+        self._pay(resa, 'transfer', resa.amount_due)
+        self.assertAlmostEqual(resa.amount_due, 0)
+        self.assertAlmostEqual(resa.amount_paid, 14600)
+
         resa.action_checkout()
         invoice = resa.invoice_ids.filtered(lambda m: m.state == 'posted')
         self.assertEqual(len(invoice), 1, "Facture générée et validée au départ")
         self.assertAlmostEqual(invoice.amount_total, 14600)
         self.assertEqual(len(invoice.invoice_line_ids), 3, "Chambre, consommation, remise")
-        self.assertAlmostEqual(invoice.amount_residual, 10600, msg="Acompte déduit")
+        self.assertAlmostEqual(invoice.amount_residual, 0, msg="Paiements déduits")
         self.assertEqual(self.room.housekeeping_status, 'dirty')
 
-        self._pay(resa, 'transfer', resa.amount_due)
-        self.assertAlmostEqual(resa.amount_due, 0)
+        # Après le check-out : plus d'encaissement, remboursement toujours possible
+        with self.assertRaises(UserError):
+            resa.action_register_hotel_payment()
+        self.assertTrue(resa.action_refund_hotel_payment())
         self._pay(resa, 'transfer', 500, hotel_refund=True)
         self.assertAlmostEqual(resa.amount_paid, 14100)
+        with self.assertRaises(UserError):
+            self.env['account.payment'].create({
+                'payment_type': 'inbound', 'partner_type': 'customer',
+                'partner_id': resa.partner_id.id, 'amount': 100,
+                'hotel_reservation_id': resa.id})
 
         self.env.flush_all()
         nights = self.env['hotel.revenue.report'].search([('reservation_id', '=', resa.id)])
@@ -178,6 +213,7 @@ class TestHotelFlow(TransactionCase):
             'room_id': dorm.id, 'bed_id': bed.id})])
         resa.action_confirm()
         resa.action_checkin()
+        self._pay_balance(resa)
         resa.action_checkout()
         task = self.env['hotel.housekeeping'].search([('reservation_id', '=', resa.id)])
         self.assertEqual(len(task), 1)
@@ -191,6 +227,7 @@ class TestHotelFlow(TransactionCase):
         resa = self._reservation()
         resa.action_confirm()
         resa.action_checkin()
+        self._pay_balance(resa)
         resa.action_checkout()
         with self.assertRaises(UserError):
             self.env['hotel.reservation.service'].create({

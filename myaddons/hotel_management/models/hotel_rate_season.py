@@ -19,7 +19,8 @@ class HotelRateSeason(models.Model):
     bed_price = fields.Monetary(
         string="Prix lit / nuit", currency_field='currency_id',
         help="Prix d'une nuit pour UN lit pendant la période.\n"
-             "Laisser à 0 pour garder le prix lit habituel de la chambre.")
+             "Tarif sans type de chambre uniquement (la location par lit n'a pas "
+             "de type). Laisser à 0 pour garder le prix fixe du lit (Configuration).")
     currency_id = fields.Many2one(
         'res.currency', default=lambda self: self.env.company.currency_id)
     active = fields.Boolean(default=True)

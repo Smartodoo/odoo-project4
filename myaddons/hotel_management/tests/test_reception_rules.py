@@ -168,34 +168,31 @@ class TestReceptionRules(TransactionCase):
         # Dortoir entamé avec autant de lits libres que de personnes : ses lits restants
         self.assertEqual(proposed[:len(self.dorm.bed_ids) - 1], self.dorm.bed_ids[1:])
 
-    def test_website_draft_blocks_site_only(self):
-        """Réservation en ligne en brouillon : ses lits ne sont plus proposés
-        sur le site (ils le restent à la réception) ; annulée, ils reviennent."""
+    def test_website_draft_does_not_block(self):
+        """Réservation en ligne pas encore confirmée : ses lits / sa chambre
+        restent proposés sur le site (et à la réception) ; confirmée, ils ne
+        le sont plus."""
         Room = self.env['hotel.room']
-        self.dorm.website_published = True
+        (self.dorm | self.room).write({'website_published': True})
         bed = self.dorm.bed_ids[0]
 
         def site_beds():
-            return Room._hotel_website_proposal(
-                self.ci, self.co, 1, 'bed', separate=False)['beds']
+            return Room._hotel_website_proposal(self.ci, self.co, 1, 'bed')['beds']
 
-        def site_free():
-            return Room.with_context(hotel_website=True).browse(
-                self.dorm.id).bookable_beds(self.ci, self.co)
+        def site_rooms():
+            return Room._hotel_website_proposal(self.ci, self.co, 2, 'room')['rooms']
 
         online = self._resa(booking_type='bed', source='website',
                             line_ids=[(0, 0, {'bed_id': bed.id})])
-        self.assertEqual(online.state, 'draft')
-        self.assertNotIn(bed, site_free())
-        self.assertNotIn(bed, site_beds())
-        # Réception : le brouillon ne bloque pas
+        online_room = self._resa(source='website')
+        self.assertEqual((online.state, online_room.state), ('draft', 'draft'))
+        self.assertIn(bed, site_beds())
+        self.assertIn(self.room, site_rooms())
         self.assertIn(bed, self.dorm.bookable_beds(self.ci, self.co))
-        # Brouillon saisi à la réception : ne bloque pas le site non plus
-        online.source = 'direct'
-        self.assertIn(bed, site_free())
-        online.source = 'website'
-        online.action_cancel()
-        self.assertIn(bed, site_free())
+        online.action_confirm()
+        online_room.action_confirm()
+        self.assertNotIn(bed, site_beds())
+        self.assertNotIn(self.room, site_rooms())
 
     def test_no_floor_proposes_all_floors(self):
         """Étage non saisi : les chambres de tous les étages sont proposées ;
@@ -220,7 +217,8 @@ class TestReceptionRules(TransactionCase):
         Resa = self.env['hotel.reservation']
         self._resa().action_confirm()
         bed = self.dorm.bed_ids[0]
-        self._resa(booking_type='bed', line_ids=[(0, 0, {'bed_id': bed.id})])
+        # confirmée : un brouillon ne bloque rien à la réception
+        self._resa(booking_type='bed', line_ids=[(0, 0, {'bed_id': bed.id})]).action_confirm()
         for vals in ({'checkin': self.ci}, {'checkin': self.ci, 'checkout': self.ci}):
             form = Form(Resa)
             form.partner_id = self.partner

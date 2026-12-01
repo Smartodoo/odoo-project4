@@ -136,6 +136,11 @@ class HotelReservationPaymentWizard(models.TransientModel):
         rounding = self.currency_id.rounding or 0.01
         if reservation.state == 'cancel' and self.payment_kind != 'refund':
             raise UserError(_("Impossible d'encaisser sur une réservation annulée."))
+        if reservation.state == 'checkout' and self.payment_kind != 'refund':
+            raise UserError(_(
+                "La réservation %s est terminée (check-out) : aucun encaissement "
+                "ne peut plus y être enregistré (seul un remboursement reste "
+                "possible).", reservation.name))
         is_refund = self.payment_kind == 'refund'
         if float_compare(self.amount, 0.0, precision_rounding=rounding) <= 0:
             raise UserError(_("Le montant doit être supérieur à zéro."))

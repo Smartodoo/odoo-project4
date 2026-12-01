@@ -48,12 +48,16 @@
             <field name="website_home" eval="False"/>
         </record>
 
-        <!-- Types de chambres (auberge) -->
+        <!-- Prix fixe du lit (location par lit), modifiable dans la configuration -->
+        <record id="base.main_company" model="res.company">
+            <field name="hotel_bed_price">2000</field>
+        </record>
+
+        <!-- Types de chambres (auberge) : prix de la location par chambre -->
         <record id="room_type_single" model="hotel.room.type" forcecreate="0">
             <field name="name">Dortoir familial</field>
             <field name="code">DORM-M</field>
             <field name="sequence">1</field>
-            <field name="bed_price">2000</field>
             <field name="description">Un dortoir pensé pour les familles : chacun son lit, tous réunis dans la même chambre, à petit prix.</field>
             <field name="amenity_ids" eval="[(6, 0, [ref('amenity_wifi'), ref('amenity_ac')])]"/>
         </record>
@@ -61,7 +65,6 @@
             <field name="name">Dortoir femmes</field>
             <field name="code">DORM-F</field>
             <field name="sequence">2</field>
-            <field name="bed_price">2000</field>
             <field name="description">Un dortoir réservé aux femmes, calme et rassurant, pour voyager seule en toute sérénité.</field>
             <field name="amenity_ids" eval="[(6, 0, [ref('amenity_wifi'), ref('amenity_ac')])]"/>
         </record>
@@ -78,7 +81,6 @@
             <field name="code">FAM</field>
             <field name="sequence">4</field>
             <field name="room_price">10000</field>
-            <field name="bed_price">2000</field>
             <field name="description">Une grande chambre pour partager le séjour en famille, avec un lit pour chacun.</field>
             <field name="amenity_ids" eval="[(6, 0, [ref('amenity_wifi'), ref('amenity_ac'), ref('amenity_tv'), ref('amenity_balcony')])]"/>
         </record>
