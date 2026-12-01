@@ -133,6 +133,16 @@ class TestHotelFlow(TransactionCase):
         self.assertAlmostEqual(invoice.amount_residual, 0, msg="Paiements déduits")
         self.assertEqual(self.room.housekeeping_status, 'dirty')
 
+        # Après le check-out : plus aucune modification (messagerie seulement)
+        with self.assertRaises(UserError):
+            resa.note = "Modifiée après départ"
+        with self.assertRaises(UserError):
+            resa.line_ids.price_unit = 1
+        with self.assertRaises(UserError):
+            resa.unlink()
+        resa.message_post(body="Note interne après départ")
+        arch = resa.get_views([(False, 'form')])['views']['form']['arch']
+        self.assertIn("state == 'checkout'", arch)
         # Après le check-out : plus d'encaissement, remboursement toujours possible
         with self.assertRaises(UserError):
             resa.action_register_hotel_payment()

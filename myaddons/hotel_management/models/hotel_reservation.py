@@ -1031,10 +1031,47 @@ class HotelReservation(models.Model):
                 ci=rec.checkin, co=rec.checkout))
         return records
 
+    # Après le check-out, seuls la messagerie et les activités restent modifiables
+    _CHECKOUT_FREE_PREFIXES = ('message_', 'activity_', 'website_message')
+
+    def _check_not_checked_out(self, vals=None):
+        """Réservation terminée (check-out) : plus aucune modification (sauf
+        messagerie / activités ; les remboursements passent par les paiements)."""
+        if vals is not None and all(
+                f.startswith(self._CHECKOUT_FREE_PREFIXES) for f in vals):
+            return
+        done = self.filtered(lambda r: r.state == 'checkout')
+        if done:
+            raise UserError(_(
+                "La réservation %s est terminée (check-out) : elle ne peut plus "
+                "être modifiée.", ', '.join(done.mapped('name'))))
+
+    @api.model
+    def _get_view(self, view_id=None, view_type='form', **options):
+        """Formulaire : tous les champs en lecture seule après le check-out."""
+        arch, view = super()._get_view(view_id, view_type, **options)
+        if view_type == 'form':
+            lock = "state == 'checkout'"
+            for node in arch.iter('field'):
+                if node.get('name') == 'state' or any(
+                        a.tag == 'field' for a in node.iterancestors()):
+                    continue  # barre d'état, champs des sous-listes
+                old = (node.get('readonly') or '').strip()
+                if old in ('1', 'True', 'true'):
+                    continue
+                node.set('readonly', '(%s) or %s' % (old, lock) if old else lock)
+        return arch, view
+
+    def unlink(self):
+        self._check_not_checked_out()
+        return super().unlink()
+
     def write(self, vals):
+        self._check_not_checked_out(vals)
         if vals.get('booking_type') == 'bed':
             vals = dict(vals, room_type_id=False)  # pas de type de chambre au lit
-        elif vals.get('room_type_id') and 'booking_type' not in vals                 and set(self.mapped('booking_type')) == {'bed'}:
+        elif vals.get('room_type_id') and 'booking_type' not in vals \
+                and set(self.mapped('booking_type')) == {'bed'}:
             vals = dict(vals, room_type_id=False)
         res = super().write(vals)
         if 'booking_type' in vals:
@@ -1652,12 +1689,18 @@ class HotelReservationLine(models.Model):
         Resa = self.env['hotel.reservation']
         for vals in vals_list:
             resa = Resa.browse(vals.get('reservation_id'))
+            resa._check_not_checked_out()
             self._sync_beds_vals(vals, resa.booking_type if resa else 'bed')
         lines = super().create(vals_list)
         lines._force_room_beds()
         return lines
 
+    def unlink(self):
+        self.reservation_id._check_not_checked_out()
+        return super().unlink()
+
     def write(self, vals):
+        self.reservation_id._check_not_checked_out()
         if vals.get('bed_id'):
             types = set(self.mapped('booking_type'))
             if types == {'bed'}:

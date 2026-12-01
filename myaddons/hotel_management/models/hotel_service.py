@@ -98,6 +98,7 @@ class HotelReservationService(models.Model):
             resa = rec.reservation_id
             if resa.state == 'cancel':
                 raise UserError(_("La réservation %s est annulée.", resa.name))
+            resa._check_not_checked_out()
             if resa.invoice_ids.filtered(lambda m: m.state == 'posted'):
                 raise UserError(_(
                     "La réservation %s est déjà facturée : ajoutez la consommation "

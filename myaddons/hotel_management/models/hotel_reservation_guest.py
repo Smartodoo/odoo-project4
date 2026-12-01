@@ -111,6 +111,9 @@ class HotelReservationGuest(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        self.env['hotel.reservation'].browse(
+            [v['reservation_id'] for v in vals_list if v.get('reservation_id')]
+        )._check_not_checked_out()
         for vals in vals_list:
             # Nom saisi sans contact (ex. homonyme confirmé) : contact créé ici
             if vals.get('guest_type', 'adult') == 'adult' and not vals.get('partner_id') \
@@ -122,7 +125,12 @@ class HotelReservationGuest(models.Model):
             guest._push_to_partner(vals)
         return guests
 
+    def unlink(self):
+        self.reservation_id._check_not_checked_out()
+        return super().unlink()
+
     def write(self, vals):
+        self.reservation_id._check_not_checked_out()
         res = super().write(vals)
         for guest in self.filtered(lambda g: g.guest_type == 'adult'):
             if not guest.partner_id and (guest.last_name or guest.first_name):
