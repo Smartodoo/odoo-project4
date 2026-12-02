@@ -1,3 +1,5 @@
+import itertools
+import math
 import re
 from datetime import timedelta
 
@@ -671,7 +673,9 @@ class HotelRoom(models.Model):
              par nom) ;
           2. s'il n'y a aucune chambre partielle, ou si leurs lits libres ne
              suffisent pas pour tout le groupe : les lits des chambres
-             entièrement vides, en ordre croissant de lits (puis par nom).
+             entièrement vides choisies par `_hotel_free_rooms_pick` pour les
+             R personnes restantes (M <= R, sinon la plus petite M > R), en
+             ordre croissant de lits (puis par nom).
         Chambre partielle = des lits déjà loués par d'autres réservations, ou
         chambre entamée par la réservation en cours (`taken_beds` = lits déjà
         choisis : ils comptent comme placés, leur chambre passe en premier).
@@ -700,10 +704,106 @@ class HotelRoom(models.Model):
         partials = ascending([o for o in offer if o[2]])
         empties = ascending([o for o in offer if not o[2]])
         if not partials:
-            return beds_of(empties), 'free'
-        if sum(len(o[1]) for o in partials) >= remaining:
+            picked = self._hotel_free_rooms_pick(empties, remaining)[0]
+            return beds_of(picked or empties), 'free'
+        rest = remaining - sum(len(o[1]) for o in partials)
+        if rest <= 0:
             return beds_of(partials), 'partial'
-        return beds_of(partials + empties), 'mixed'
+        picked = self._hotel_free_rooms_pick(empties, rest)[0]
+        return beds_of(partials + (picked or empties)), 'mixed'
+
+    @api.model
+    def _hotel_free_rooms_pick(self, entries, need):
+        """Chambres entièrement libres proposées pour `need` personnes, parmi
+        `entries` = [(chambre, lits libres, …)] triées par lits croissants
+        (M = nombre de lits libres) :
+          - toutes celles de M <= need (need = 1 : M = 1 ; need = 2 : M = 1
+            et 2 ; …), si ensemble elles logent le groupe (cas 4) ;
+          - sinon celles de la plus petite M > need (need + 1, sinon
+            need + 2…) (cas 5) ;
+          - sinon aucune (cas 6)."""
+        small = [e for e in entries if len(e[1]) <= need]
+        if small and sum(len(e[1]) for e in small) >= need:
+            return small, 4
+        bigger = [e for e in entries if len(e[1]) > need]
+        if bigger:
+            size = min(len(e[1]) for e in bigger)
+            return [e for e in bigger if len(e[1]) == size], 5
+        return [], 6
+
+    @api.model
+    def _hotel_min_rooms_combo(self, entries, need):
+        """Plus petite combinaison de chambres [(chambre, lits libres)] dont
+        les lits libres logent `need` personnes : le moins de chambres
+        possible, puis le moins de lits libres restants (à égalité : ordre de
+        `entries`). Renvoie [] si même toutes ensemble ne suffisent pas."""
+        largest = sorted(entries, key=lambda e: -len(e[1]))
+        total, k = 0, 0
+        for entry in largest:
+            total += len(entry[1])
+            k += 1
+            if total >= need:
+                break
+        else:
+            return []
+        if math.comb(len(entries), k) > 20000:  # garde-fou : très grand hôtel
+            return largest[:k]
+        feasible = (combo for combo in itertools.combinations(entries, k)
+                    if sum(len(e[1]) for e in combo) >= need)
+        return list(min(feasible, key=lambda combo: sum(len(e[1]) for e in combo)))
+
+    @api.model
+    def _hotel_website_bed_choice(self, checkin, checkout, guests, domain=None):
+        """Site web, location « par lit » : chambres proposées pour N personnes
+        (on s'arrête au premier cas qui donne un résultat). M = lits libres
+        d'une chambre sur TOUT le séjour (un lit doit être libre chaque nuit).
+        Chambre partielle : 0 < M < lits ; libre : M = lits ; pleine : exclue.
+          1. une seule partielle avec M = N, sinon N+1, N+2… (toutes celles de
+             la plus petite M >= N) ;
+          2. plusieurs partielles ensemble (somme des M >= N) : le moins de
+             chambres, puis le moins de lits restants ;
+          3. partielles insuffisantes : tous leurs lits + chambres libres pour
+             les R = N - somme(M) restants (choisies comme en 4 / 5) ;
+          4. aucune partielle : toutes les chambres libres de M <= N (N = 1 :
+             M = 1 ; N = 2 : M = 1 et M = 2 ; N = 3 : M = 1, 2 et 3…), si
+             ensemble elles logent le groupe ;
+          5. sinon : la plus petite M > N (N+1, sinon N+2… ; toutes les
+             chambres libres de cette M) ;
+          6. pas assez de lits au total : complet.
+        Renvoie (lits, cas) ; cas 6 : aucun lit."""
+        Bed = self.env['hotel.bed']
+        guests = max(guests or 1, 1)
+        offer = self._hotel_bed_offer(checkin, checkout, domain=domain)
+
+        def key(entry):
+            return (len(entry[1]), entry[0].name or '')
+        partials = sorted([(r, f) for r, f, p in offer if p], key=key)
+        empties = sorted([(r, f) for r, f, p in offer if not p], key=key)
+
+        def beds_of(entries):
+            beds = Bed
+            for room, free in entries:
+                beds += free.sorted(lambda b: b.name or '')
+            return beds
+
+        def free_choice(need):
+            return self._hotel_free_rooms_pick(empties, need)
+
+        total = sum(len(f) for r, f in partials + empties)
+        if total < guests:
+            return Bed, 6
+        if partials:
+            fitting = [e for e in partials if len(e[1]) >= guests]
+            if fitting:
+                size = len(fitting[0][1])
+                return beds_of([e for e in fitting if len(e[1]) == size]), 1
+            combo = self._hotel_min_rooms_combo(partials, guests)
+            if combo:
+                return beds_of(combo), 2
+            rest = guests - sum(len(f) for r, f in partials)
+            return beds_of(partials + free_choice(rest)[0]), 3
+        rooms, case = free_choice(guests)
+        return beds_of(rooms), case
 
     @api.model
     def _hotel_website_proposal(self, checkin, checkout, guests, booking_type,
@@ -717,9 +817,8 @@ class HotelRoom(models.Model):
           - par chambre : chambres totalement vides de capacité = personnes
             + i, pouvant loger le groupe (la capacité du type limite seulement
             le nombre de personnes, cf. formules du site) ;
-          - par lit : la proposition de la réception (chambres partielles en
-            ordre croissant de lits libres, complétées si besoin par les
-            chambres vides) ; complet si moins de lits libres que de personnes.
+          - par lit : cf. `_hotel_website_bed_choice` (cas 1 à 6) ; complet
+            si moins de lits libres que de personnes.
         Renvoie {'rooms', 'beds', 'floor'} (vides si complet ; 'floor' = l'étage
         commun aux chambres proposées, sinon vide)."""
         Room = self.sudo()
@@ -735,10 +834,10 @@ class HotelRoom(models.Model):
             result['rooms'] = rooms.filtered(
                 lambda r: (r.capacity or len(r.bed_ids.filtered('active'))) >= guests)
             return result
-        beds = Room._hotel_bed_proposal(
-            checkin, checkout, False, guests, domain=published)[0]
+        beds, case = Room._hotel_website_bed_choice(checkin, checkout, guests, published)
+        result['bed_case'] = case
         if len(beds) < guests:
-            return result  # complet
+            return result  # complet (cas 6)
         floors = beds.room_id.floor_id
         result.update(beds=beds, rooms=beds.room_id,
                       floor=floors if len(floors) == 1 else floors.browse())

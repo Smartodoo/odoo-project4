@@ -77,21 +77,29 @@ class TestBookingType(BookingTypeCommon, TransactionCase):
     def test_proposals(self):
         Resa = self.env['hotel.reservation']
         vals = {'checkin': self.ci, 'checkout': self.co, 'booking_type': 'bed'}
-        # aucune partielle : toutes les chambres vides, les plus petites d'abord
+        # aucune partielle : chambres vides de M <= N, sinon la plus petite M > N
+        doubles = self.room_b | self.room_c | self.room_d
+        for guests in (1, 2):   # M <= 2 (ou la plus petite M > 1) : jamais A (3 lits)
+            proposed = Resa.new(dict(vals, guest_count=guests)).proposed_bed_ids._origin
+            self.assertNotIn(self.room_a, proposed.room_id)
+            self.assertTrue(all(len(r.bed_ids) <= 2 for r in proposed.room_id))
         proposed = Resa.new(dict(vals, guest_count=2)).proposed_bed_ids._origin
-        empties = self.room_b | self.room_c | self.room_d | self.room_a
-        self.assertTrue(empties <= proposed.room_id)
-        self.assertEqual(proposed[-3:], self.room_a.bed_ids)
+        self.assertTrue(doubles <= proposed.room_id)
+        proposed = Resa.new(dict(vals, guest_count=3)).proposed_bed_ids._origin
+        self.assertTrue((doubles | self.room_a) <= proposed.room_id)
 
         self._book_bed(self.room_a.bed_ids[0])
         # A partiellement réservée (2 lits libres) : seulement A pour 1 ou 2
         for guests in (1, 2):
             proposed = Resa.new(dict(vals, guest_count=guests)).proposed_bed_ids._origin
             self.assertEqual(proposed, self.room_a.bed_ids[1:])
-        # 3 personnes : A ne suffit pas -> complétée par les chambres vides
+        # 3 personnes : A ne suffit pas -> complétée par des chambres vides
+        # pour la personne restante (M = 1, sinon M = 2…)
         proposed = Resa.new(dict(vals, guest_count=3)).proposed_bed_ids._origin
         self.assertEqual(proposed[:2], self.room_a.bed_ids[1:])
-        self.assertTrue(self.room_b.bed_ids <= proposed)
+        others = proposed.room_id - self.room_a
+        self.assertTrue(others)
+        self.assertEqual(len({len(r.bed_ids) for r in others}), 1)  # une seule M
 
         # Par chambre : seulement les chambres libres en entier (C ; pas D
         # déjà réservée, ni A dont un lit est pris)
@@ -309,9 +317,14 @@ class TestBookingTypeWebsite(WebsiteCommon, HttpCase):
             self.assertIn('id="bed_%s"' % bed.id, page)
 
     def test_bed_free_rooms_when_no_partial(self):
+        # aucune partielle : chambres libres de M <= 3 (A, B, C, D)
         page = self.url_open('/hotel/rooms?' + self._qs('bed', 3)).text
-        for bed in self.room_a.bed_ids | self.room_b.bed_ids:
-            self.assertIn('id="bed_%s"' % bed.id, page)
+        for room in self.room_a | self.room_b | self.room_c | self.room_d:
+            self.assertIn('id="bed_%s"' % room.bed_ids[0].id, page)
+        # 1 personne : aucune M = 1 -> chambres de M = 2 seulement (pas A)
+        page = self.url_open('/hotel/rooms?' + self._qs('bed', 1)).text
+        self.assertIn('id="bed_%s"' % self.room_b.bed_ids[0].id, page)
+        self.assertNotIn('id="bed_%s"' % self.room_a.bed_ids[0].id, page)
         res = self._submit('bed', 3, beds=self.room_a.bed_ids, email='free.web@example.com')
         self.assertIn(res.status_code, (302, 303))
         resa = self.env['hotel.reservation'].search([('partner_id.email', '=', 'free.web@example.com')])

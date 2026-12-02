@@ -43,16 +43,21 @@ class TestReservationForm(TransactionCase):
         """Le type de chambre fixe le prix, il ne filtre plus les chambres."""
         with_type = self._new(guest_count=2).proposed_bed_ids._origin
         without = self._new(room_type_id=False, guest_count=2).proposed_bed_ids._origin
-        self.assertEqual(with_type, self.r2.bed_ids + self.r3.bed_ids)
+        self.assertEqual(with_type, self.r2.bed_ids)    # M <= 2 : r2 seule
         self.assertEqual(without, with_type)
 
     def test_bed_proposal_rule(self):
         """Par lit (réception) : lits des chambres partiellement occupées en
         ordre croissant de lits libres ; complétés par les chambres vides si
         les partielles ne logent pas tout le groupe ; aucune partielle : les
-        chambres vides (ordre croissant de lits). Étage pris en compte."""
-        # aucune partielle : toutes les chambres vides, la plus petite d'abord
+        chambres vides de M <= N, sinon la plus petite M > N. Étage pris en
+        compte."""
+        # aucune partielle, 1 personne : pas de M = 1 -> M = 2 (r2)
         resa = self._new(guest_count=1)
+        beds = resa.proposed_bed_ids._origin
+        self.assertEqual(beds, self.r2.bed_ids)
+        # 3 personnes : M = 1, 2 et 3 -> r2 et r3, la plus petite d'abord
+        resa = self._new(guest_count=3)
         beds = resa.proposed_bed_ids._origin
         self.assertEqual(beds, self.r2.bed_ids + self.r3.bed_ids)
         self.assertEqual(resa.proposed_bed_order, ','.join(map(str, beds.ids)))
@@ -138,10 +143,11 @@ class TestReservationForm(TransactionCase):
         self.assertEqual(proposed(3, t_free), self.r3)
         t_double.capacity = 4  # aucune chambre de 4 : sans effet sur les propositions
         self.assertEqual(proposed(1, t_double), small)
-        # par lit : la capacité du type ne joue pas (chambres vides, plus petite d'abord)
+        # par lit : la capacité du type ne joue pas (chambres vides de M <= 2,
+        # la plus petite d'abord ; pas r3 de 3 lits)
         beds = self._new(guest_count=2, floor_id=self.floor.id,
                          room_type_id=t_double.id).proposed_bed_ids._origin
-        self.assertEqual(beds, small.bed_ids + self.r2.bed_ids + self.r3.bed_ids)
+        self.assertEqual(beds, small.bed_ids + self.r2.bed_ids)
 
     def test_guests_above_type_capacity_refused(self):
         """Réservation : personnes > capacité du type choisi -> refusée (message
