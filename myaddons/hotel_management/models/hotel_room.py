@@ -31,6 +31,10 @@ def hotel_proposal_name_search(model, name, domain, operator, limit):
 MAX_ROOM_CAPACITY = 3
 
 
+# États ménage d'une chambre / d'un lit au statut libre ; les autres (À
+# nettoyer, En nettoyage, À réparer) = statut « En nettoyage » : non proposé.
+HOUSEKEEPING_READY = ('clean', 'inspected')
+
 class HotelRoom(models.Model):
     _name = 'hotel.room'
     _description = "Chambre"
@@ -588,9 +592,14 @@ class HotelRoom(models.Model):
     def _hotel_whole_free_rooms(self, checkin, checkout, ignore_reservation=False,
                                 domain=None):
         """Location « par chambre » : seules les chambres libres en entier
-        (aucun lit loué, pas en maintenance) sur la période."""
+        (aucun lit loué, pas en maintenance) sur la période, et au statut
+        libre : ni la chambre ni un de ses lits « En nettoyage »."""
         rooms = self.search((domain or []) + [
-            ('maintenance', '=', False)])
+            ('maintenance', '=', False),
+            ('housekeeping_status', 'in', HOUSEKEEPING_READY)])
+        rooms = rooms.filtered(lambda r: all(
+            b.housekeeping_status in HOUSEKEEPING_READY
+            for b in r.bed_ids.filtered('active')))
         if not (checkin and checkout and checkout > checkin):
             return rooms
         return rooms.filtered(
@@ -602,10 +611,14 @@ class HotelRoom(models.Model):
         """Location « par lit » : lits libres de chaque chambre, et chambres
         « partiellement réservées » (des lits pris, d'autres encore libres).
         `taken_beds` = lits déjà choisis dans la réservation en cours (ils
-        comptent comme pris). Renvoie [(chambre, lits libres, partielle)]."""
+        comptent comme pris). Les lits « En nettoyage » (et tous ceux d'une
+        chambre en nettoyage) ne sont pas proposés ; ils ne rendent pas la
+        chambre partielle (seuls les lits loués le font).
+        Renvoie [(chambre, lits libres, partielle)]."""
         taken_beds = taken_beds or self.env['hotel.bed']
         rooms = self.search((domain or []) + [
-            ('maintenance', '=', False)])
+            ('maintenance', '=', False),
+            ('housekeeping_status', 'in', HOUSEKEEPING_READY)])
         dated = checkin and checkout and checkout > checkin
         offer = []
         for room in rooms:
@@ -614,8 +627,10 @@ class HotelRoom(models.Model):
                 continue
             free = (room.bookable_beds(checkin, checkout, ignore_reservation)
                     if dated else beds) - taken_beds
+            partial = free != beds
+            free = free.filtered(lambda b: b.housekeeping_status in HOUSEKEEPING_READY)
             if free:
-                offer.append((room, free, free != beds))
+                offer.append((room, free, partial))
         return offer
 
     @api.model

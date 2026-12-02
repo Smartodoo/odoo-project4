@@ -173,11 +173,15 @@ class TestReceptionRules(TransactionCase):
         restent proposés sur le site (et à la réception) ; confirmée, ils ne
         le sont plus."""
         Room = self.env['hotel.room']
+        # seules les chambres du test sont publiées (sinon une chambre d'un lit
+        # de la base passerait avant le dortoir pour 1 personne)
+        Room.search([]).write({'website_published': False})
         (self.dorm | self.room).write({'website_published': True})
         bed = self.dorm.bed_ids[0]
 
         def site_beds():
-            return Room._hotel_website_proposal(self.ci, self.co, 1, 'bed')['beds']
+            # 3 personnes : chambres de M <= 3, donc RR-1 (2 lits) et le dortoir
+            return Room._hotel_website_proposal(self.ci, self.co, 3, 'bed')['beds']
 
         def site_rooms():
             return Room._hotel_website_proposal(self.ci, self.co, 2, 'room')['rooms']
