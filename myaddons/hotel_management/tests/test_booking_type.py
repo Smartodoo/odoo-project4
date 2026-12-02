@@ -311,24 +311,62 @@ class TestBookingTypeWebsite(WebsiteCommon, HttpCase):
         for bed in self.room_a.bed_ids[1:]:
             self.assertIn('id="bed_%s"' % bed.id, page)
         self.assertNotIn('id="bed_%s"' % self.room_c.bed_ids[0].id, page)
-        # 3 personnes : A ne suffit pas -> chambres vides en plus
+        # 3 personnes (= capacité max) : A ne suffit pas -> par chambre
         page = self.url_open('/hotel/rooms?' + self._qs('bed', 3)).text
-        for bed in self.room_a.bed_ids[1:] | self.room_c.bed_ids:
+        self.assertIn('o_hotel_switch_notice', page)
+        self.assertNotIn('id="bed_%s"' % self.room_a.bed_ids[1].id, page)
+        self.assertIn('Nos formules disponibles', page)   # recherche par chambre
+        # 3 personnes logées par des partielles (A : 2 + B : 1) : au lit
+        self._book_bed(self.room_b.bed_ids[0])
+        page = self.url_open('/hotel/rooms?' + self._qs('bed', 3)).text
+        self.assertNotIn('o_hotel_switch_notice', page)
+        for bed in self.room_a.bed_ids[1:] | self.room_b.bed_ids[1:]:
             self.assertIn('id="bed_%s"' % bed.id, page)
 
     def test_bed_free_rooms_when_no_partial(self):
-        # aucune partielle : chambres libres de M <= 3 (A, B, C, D)
-        page = self.url_open('/hotel/rooms?' + self._qs('bed', 3)).text
-        for room in self.room_a | self.room_b | self.room_c | self.room_d:
+        # aucune partielle, 2 personnes : chambres libres de M <= 2 (B, C, D)
+        page = self.url_open('/hotel/rooms?' + self._qs('bed', 2)).text
+        for room in self.room_b | self.room_c | self.room_d:
             self.assertIn('id="bed_%s"' % room.bed_ids[0].id, page)
+        self.assertNotIn('id="bed_%s"' % self.room_a.bed_ids[0].id, page)
         # 1 personne : aucune M = 1 -> chambres de M = 2 seulement (pas A)
         page = self.url_open('/hotel/rooms?' + self._qs('bed', 1)).text
         self.assertIn('id="bed_%s"' % self.room_b.bed_ids[0].id, page)
         self.assertNotIn('id="bed_%s"' % self.room_a.bed_ids[0].id, page)
-        res = self._submit('bed', 3, beds=self.room_a.bed_ids, email='free.web@example.com')
+        res = self._submit('bed', 2, beds=self.room_b.bed_ids, email='free.web@example.com')
         self.assertIn(res.status_code, (302, 303))
         resa = self.env['hotel.reservation'].search([('partner_id.email', '=', 'free.web@example.com')])
-        self.assertEqual(len(resa.line_ids), 3)
+        self.assertEqual(len(resa.line_ids), 2)
+
+    def test_max_guests_switch_to_room(self):
+        """Voyageurs limités à la capacité max des chambres (3) ; à 3 au lit
+        sans chambre partielle : la recherche passe en « par chambre »."""
+        self.assertEqual(self.env['hotel.room']._hotel_website_max_guests(), 3)
+        page = self.url_open('/hotel/rooms?' + self._qs('bed', 3)).text
+        self.assertIn('o_hotel_switch_notice', page)
+        self.assertNotIn('name="bed_ids"', page)
+        self.assertIn('/hotel/book?type_id=%s' % self.rtype.id, page)
+        self.assertIn('max="3"', page)
+        # plus que le max : ramené à 3 (même bascule)
+        page = self.url_open('/hotel/rooms?' + self._qs('bed', 7)).text
+        self.assertIn('o_hotel_switch_notice', page)
+        self.assertIn('3 pers.', page)
+        # accès direct à la réservation au lit : renvoyé vers la recherche
+        res = self.url_open('/hotel/book?' + self._qs('bed', 3), allow_redirects=False)
+        self.assertIn(res.status_code, (302, 303))
+        # envoi forcé de 3 lits : refusé (aucun lit proposé)
+        token_page = self.url_open('/hotel/rooms?' + self._qs('bed', 2)).text
+        token = re.search(r'name="csrf_token" value="([^"]+)"', token_page).group(1)
+        res = self.url_open('/hotel/booking/submit', data={
+            'csrf_token': token,
+            'checkin': str(self.ci), 'checkout': str(self.co), 'guests': 3,
+            'booking_type': 'bed', 'bed_ids': self.room_a.bed_ids.ids,
+            'last_name': 'Client', 'first_name': 'Web', 'birthdate': '1990-01-01',
+            'street': '1 rue Test', 'phone': '0550000000', 'email': 'max.web@example.com'},
+            allow_redirects=False)
+        self.assertNotIn(res.status_code, (302, 303))
+        self.assertFalse(self.env['hotel.reservation'].search(
+            [('partner_id.email', '=', 'max.web@example.com')]))
 
 
 @tagged('post_install', '-at_install')

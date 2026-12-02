@@ -821,6 +821,16 @@ class HotelRoom(models.Model):
         return beds_of(rooms), case
 
     @api.model
+    def _hotel_website_max_guests(self):
+        """Nombre maximum de voyageurs d'une recherche sur le site : la plus
+        grande capacité des chambres publiées et vendables (à défaut, la
+        capacité maximale d'une chambre)."""
+        rooms = self.sudo().search([('website_published', '=', True),
+                                    ('maintenance', '=', False)])
+        sizes = [r.capacity or len(r.bed_ids.filtered('active')) for r in rooms]
+        return max(sizes or [MAX_ROOM_CAPACITY]) or MAX_ROOM_CAPACITY
+
+    @api.model
     def _hotel_website_proposal(self, checkin, checkout, guests, booking_type,
                                 room_type=False):
         """Ce que le site propose pour une formule (type de chambre) : mêmes
@@ -833,7 +843,10 @@ class HotelRoom(models.Model):
             + i, pouvant loger le groupe (la capacité du type limite seulement
             le nombre de personnes, cf. formules du site) ;
           - par lit : cf. `_hotel_website_bed_choice` (cas 1 à 6) ; complet
-            si moins de lits libres que de personnes.
+            si moins de lits libres que de personnes. Groupe = nombre max de
+            voyageurs (`_hotel_website_max_guests`) et aucune chambre
+            partielle (ou leur somme) ne le loge : rien n'est proposé au lit,
+            'switch_to_room' = True (le site passe en location par chambre).
         Renvoie {'rooms', 'beds', 'floor'} (vides si complet ; 'floor' = l'étage
         commun aux chambres proposées, sinon vide)."""
         Room = self.sudo()
@@ -851,6 +864,11 @@ class HotelRoom(models.Model):
             return result
         beds, case = Room._hotel_website_bed_choice(checkin, checkout, guests, published)
         result['bed_case'] = case
+        if guests >= Room._hotel_website_max_guests() and case not in (1, 2):
+            # Groupe = capacité max : au lit seulement si des chambres
+            # partielles le logent (cas 1 / 2) ; sinon location par chambre.
+            result['switch_to_room'] = True
+            return result
         if len(beds) < guests:
             return result  # complet (cas 6)
         floors = beds.room_id.floor_id

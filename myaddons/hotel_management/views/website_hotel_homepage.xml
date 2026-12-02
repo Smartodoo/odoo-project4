@@ -135,7 +135,7 @@
                                 <i class="oi oi-filled" data-icon="group"/>
                                 <span>
                                     <small>Voyageurs</small>
-                                    <input type="number" name="guests" min="1" value="1"/>
+                                    <input type="number" name="guests" min="1" t-att-max="request.env['hotel.room'].sudo()._hotel_website_max_guests()" value="1"/>
                                 </span>
                             </label>
                             <button type="submit" class="ah_btn ah_btn_gold ah_search_btn">

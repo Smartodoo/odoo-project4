@@ -21,7 +21,7 @@
                             </div>
                             <div class="o_hotel_search_field">
                                 <label>Personnes</label>
-                                <input type="number" name="guests" min="1" t-att-value="guests"/>
+                                <input type="number" name="guests" min="1" t-att-max="request.env['hotel.room'].sudo()._hotel_website_max_guests()" t-att-value="guests"/>
                             </div>
                             <div class="o_hotel_search_field">
                                 <label>Type de location</label>
@@ -55,6 +55,9 @@
                     </div>
                     <t t-if="error">
                         <div class="alert alert-warning" t-out="error"/>
+                    </t>
+                    <t t-if="notice">
+                        <div class="alert alert-info o_hotel_switch_notice" t-out="notice"/>
                     </t>
 
                     <t t-if="dates_selected and booking_type == 'bed'">
@@ -254,7 +257,7 @@
                                     <div class="mt-2">
                                         <label class="form-label">Personnes</label>
                                         <input type="number" class="form-control" name="guests"
-                                               min="1" t-att-value="guests"/>
+                                               min="1" t-att-max="request.env['hotel.room'].sudo()._hotel_website_max_guests()" t-att-value="guests"/>
                                     </div>
                                     <div class="mt-2">
                                         <label class="form-label">Type de location</label>

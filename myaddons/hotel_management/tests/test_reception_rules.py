@@ -180,8 +180,11 @@ class TestReceptionRules(TransactionCase):
         bed = self.dorm.bed_ids[0]
 
         def site_beds():
-            # 3 personnes : chambres de M <= 3, donc RR-1 (2 lits) et le dortoir
-            return Room._hotel_website_proposal(self.ci, self.co, 3, 'bed')['beds']
+            # 1 personne, dortoir seul publié : ses lits (M = 3, sinon partiel)
+            self.room.website_published = False
+            beds = Room._hotel_website_proposal(self.ci, self.co, 1, 'bed')['beds']
+            self.room.website_published = True
+            return beds
 
         def site_rooms():
             return Room._hotel_website_proposal(self.ci, self.co, 2, 'room')['rooms']

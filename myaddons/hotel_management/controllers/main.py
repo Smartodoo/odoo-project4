@@ -30,6 +30,8 @@ class HotelWebsite(http.Controller):
             guests = max(int(kw.get('guests') or 1), 1)
         except ValueError:
             guests = 1
+        # pas plus de voyageurs que la plus grande chambre (capacité max)
+        guests = min(guests, request.env['hotel.room'].sudo()._hotel_website_max_guests())
         booking_type = self._booking_type(kw)
         return checkin, checkout, guests, booking_type
 
@@ -64,9 +66,14 @@ class HotelWebsite(http.Controller):
         checkin, checkout, guests, booking_type = self._search_params(kw)
         ci = self._parse_date(checkin)
         co = self._parse_date(checkout)
-        error = None
+        error = notice = None
         dates_selected = False
         cards = []
+        if booking_type == 'bed' and self._must_switch_to_room(ci, co, guests):
+            booking_type = 'room'
+            notice = ("Aucune chambre partagée ne peut accueillir vos %s voyageurs "
+                      "ensemble sur ces dates : nous vous proposons une chambre "
+                      "entière." % guests)
         if checkin or checkout:
             if not (ci and co and co > ci):
                 error = "Veuillez saisir des dates valides (le départ doit suivre l'arrivée)."
@@ -97,6 +104,7 @@ class HotelWebsite(http.Controller):
             'guests': guests,
             'booking_type': booking_type,
             'error': error,
+            'notice': notice,
             'today': self._today_str(),
             'currency': request.env.company.currency_id,
         }
@@ -106,6 +114,15 @@ class HotelWebsite(http.Controller):
             book = self._book_values(kw)
             values.update({k: v for k, v in book.items() if k not in values})
         return request.render('hotel_management.rooms_page', values)
+
+    def _must_switch_to_room(self, ci, co, guests):
+        """Location au lit impossible pour ce groupe (nombre max de voyageurs,
+        aucune chambre partielle pour le loger) : passer en « par chambre »."""
+        if not (ci and co and co > ci):
+            return False
+        proposal = request.env['hotel.room'].sudo()._hotel_website_proposal(
+            ci, co, guests, 'bed')
+        return bool(proposal.get('switch_to_room'))
 
     def _booking_type(self, kw):
         """Type de location demandé : 'room' (chambre entière) ou 'bed' (lit en
@@ -167,6 +184,11 @@ class HotelWebsite(http.Controller):
 
     @http.route(['/hotel/book'], type='http', auth='public', website=True, sitemap=False)
     def hotel_book(self, **kw):
+        checkin, checkout, guests, booking_type = self._search_params(kw)
+        if booking_type == 'bed' and self._must_switch_to_room(
+                self._parse_date(checkin), self._parse_date(checkout), guests):
+            return request.redirect('/hotel/rooms?checkin=%s&checkout=%s&guests=%s'
+                                    '&booking_type=bed' % (checkin, checkout, guests))
         values = self._book_values(kw)
         if not values['formula']:
             return request.redirect('/hotel/rooms')
