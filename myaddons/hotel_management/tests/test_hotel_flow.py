@@ -186,6 +186,20 @@ class TestHotelFlow(TransactionCase):
         # Statut « En nettoyage » sur la barre d'état, comme les chambres
         self.assertEqual(bed1.status, 'cleaning')
         self.assertEqual(bed3.status, 'free')
+        # Seuls les lits sont signalés (pastilles orange) ; la chambre reste
+        # disponible tant que tous ses lits ne sont pas en nettoyage
+        dorm.invalidate_recordset()
+        self.assertEqual(dorm.status, 'available')
+        self.assertEqual(str(dorm.bed_map).count('o_hotel_bed_chip_cleaning'), 2)
+        self.assertEqual(str(dorm.bed_map).count('o_hotel_bed_chip_free'), 1)
+        # Kanban : 1 lit libre, 2 en nettoyage (pas comptés libres)
+        self.assertEqual(dorm.beds_free_count, 1)
+        self.assertEqual(dorm.beds_cleaning_count, 2)
+        self.assertEqual(dorm.bed_availability, "1 / 3 lits libres, 2 en nettoyage")
+        bed3.housekeeping_status = 'dirty'
+        dorm.invalidate_recordset()
+        self.assertEqual(dorm.status, 'cleaning')
+        bed3.housekeeping_status = 'clean'
         self.assertTrue(bed1.is_available(self.ci, self.co), "Reste vendable")
         self.assertEqual(
             self.env['hotel.reservation'].get_dashboard_data()['beds']['free'] >= 2, True)
@@ -196,6 +210,9 @@ class TestHotelFlow(TransactionCase):
         task.action_inspect()
         self.assertEqual((bed1 | bed2).mapped('housekeeping_status'), ['inspected'] * 2)
         self.assertEqual(bed1.status, 'free')
+        dorm.invalidate_recordset()
+        self.assertEqual(dorm.status, 'available')
+        self.assertNotIn('o_hotel_bed_chip_cleaning', str(dorm.bed_map))
         task.action_to_repair()
         self.assertEqual(bed1.housekeeping_status, 'to_repair')
         task.maintenance_id.action_done()

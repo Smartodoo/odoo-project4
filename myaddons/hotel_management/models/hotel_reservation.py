@@ -1368,7 +1368,8 @@ class HotelReservation(models.Model):
         # Occupation au lit (auberge / dortoirs)
         sellable = rooms.filtered(lambda r: not r.maintenance)
         total_beds = sum(len(r.bed_ids.filtered('active')) for r in sellable)
-        free_beds = sum(r.beds_free_count for r in sellable)
+        # Taux d'occupation : un lit en nettoyage n'est pas loué
+        free_beds = sum(r.beds_free_count + r.beds_cleaning_count for r in sellable)
         bed_occupancy_rate = round(
             ((total_beds - free_beds) / total_beds) * 100, 1) if total_beds else 0.0
         all_active_beds = sum(len(r.bed_ids.filtered('active')) for r in rooms)

@@ -56,9 +56,6 @@
                     <t t-if="error">
                         <div class="alert alert-warning" t-out="error"/>
                     </t>
-                    <t t-if="notice">
-                        <div class="alert alert-info o_hotel_switch_notice" t-out="notice"/>
-                    </t>
 
                     <t t-if="dates_selected and booking_type == 'bed'">
                         <h2 class="mb-3">Lits disponibles
@@ -404,6 +401,7 @@
                                         <small class="text-muted">au total
                                             (<span t-out="unit" t-options='{"widget": "monetary", "display_currency": currency}'/> / nuit)</small>
                                     </div>
+                                    <h5 t-if="extra_guests" class="o_hotel_guest_title mt-2">Voyageur 1 <small class="text-muted">(vous)</small></h5>
                                     <div class="row g-2 mt-0">
                                         <div class="col-6">
                                             <label class="form-label">Nom</label>
@@ -442,6 +440,39 @@
                                         <input type="text" class="form-control" name="city"
                                                t-att-value="city"/>
                                     </div>
+                                    <t t-foreach="extra_guests" t-as="eg">
+                                        <div class="o_hotel_extra_guest mt-3 pt-2 border-top">
+                                            <h5 class="o_hotel_guest_title">Voyageur <t t-out="eg['position']"/></h5>
+                                            <div class="row g-2 mt-0">
+                                                <div class="col-6">
+                                                    <label class="form-label">Nom</label>
+                                                    <input type="text" class="form-control"
+                                                           t-attf-name="guest_#{eg['position']}_last_name"
+                                                           t-att-value="eg['last_name']" required="required"/>
+                                                </div>
+                                                <div class="col-6">
+                                                    <label class="form-label">Prénom</label>
+                                                    <input type="text" class="form-control"
+                                                           t-attf-name="guest_#{eg['position']}_first_name"
+                                                           t-att-value="eg['first_name']" required="required"/>
+                                                </div>
+                                            </div>
+                                            <div class="mt-2">
+                                                <label class="form-label">Date de naissance</label>
+                                                <input type="date" class="form-control"
+                                                       t-attf-name="guest_#{eg['position']}_birthdate"
+                                                       t-att-value="eg['birthdate']" t-att-max="today"
+                                                       required="required"/>
+                                            </div>
+                                            <div class="mt-2">
+                                                <label class="form-label">Téléphone
+                                                    <small class="text-muted">(facultatif pour un enfant)</small></label>
+                                                <input type="tel" class="form-control"
+                                                       t-attf-name="guest_#{eg['position']}_phone"
+                                                       t-att-value="eg['phone']"/>
+                                            </div>
+                                        </div>
+                                    </t>
                                     <div class="mt-2">
                                         <label class="form-label">Demandes particulières</label>
                                         <textarea class="form-control" name="note" rows="2" t-out="note"/>

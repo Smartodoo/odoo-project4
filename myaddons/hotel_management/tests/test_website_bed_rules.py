@@ -41,25 +41,20 @@ class TestWebsiteBedRules(TransactionCase):
         res = self.env['hotel.room']._hotel_website_proposal(self.ci, self.co, guests, 'bed')
         return res['rooms'], res.get('bed_case')
 
-    def _switch(self, guests):
-        """Le site passe-t-il en location par chambre (rien proposé au lit) ?"""
-        res = self.env['hotel.room']._hotel_website_proposal(self.ci, self.co, guests, 'bed')
-        return bool(res.get('switch_to_room')) and not res['beds']
-
     def test_free_rooms_only(self):
         """Aucune partielle : chambres libres de M <= N si elles logent le
         groupe (cas 4), sinon la plus petite M > N (cas 5), sinon complet."""
         e1, e2, e3 = self.e1, self.e2, self.e3
-        self.assertEqual(self.env['hotel.room']._hotel_website_max_guests(), 3)
         self.assertEqual(self._site(1), (e1, 4))            # M = 1
         self.assertEqual(self._site(2), (e1 | e2, 4))       # M = 1 et 2
-        # N = 3 = capacité max, aucune partielle : par chambre
-        self.assertFalse(self._switch(2))
-        self.assertTrue(self._switch(3))
+        self.assertEqual(self._site(3), (e1 | e2 | e3, 4))  # M = 1, 2 et 3
+        self.assertEqual(self._site(6), (e1 | e2 | e3, 4))
+        self.assertEqual(self._site(7), (e1.browse(), 6))   # 6 lits : complet
         # pas de M = 1 : N = 1 -> M = 2 ; N = 2 -> M = 2 seule
         e1.website_published = False
         self.assertEqual(self._site(1), (e2, 5))
         self.assertEqual(self._site(2), (e2, 4))
+        self.assertEqual(self._site(3), (e2 | e3, 4))
         # M <= N insuffisantes (E1 seule pour 2) : plus petite M > N (E3)
         e1.website_published = True
         e2.website_published = False
@@ -77,13 +72,15 @@ class TestWebsiteBedRules(TransactionCase):
         # cas 1 : une partielle, M = N puis N+1…
         self.assertEqual(self._site(1), (b | c, 1))
         self.assertEqual(self._site(2), (a, 1))
-        # cas 2 : plusieurs partielles, le moins de chambres ; N = 3 (max) mais
-        # logé par les partielles : reste au lit
+        # cas 2 : plusieurs partielles, le moins de chambres
         self.assertEqual(self._site(3), (b | a, 2))
-        self.assertFalse(self._switch(3))
         self.assertEqual(self._site(4), (b | c | a, 2))
-        # partielles insuffisantes (4 lits pour 5) : par chambre
-        self.assertTrue(self._switch(5))
+        # cas 3 : toutes les partielles (4 lits) + libres de M <= reste
+        self.assertEqual(self._site(5), (b | c | a | self.e1, 3))              # reste 1
+        self.assertEqual(self._site(6), (b | c | a | self.e1 | self.e2, 3))    # reste 2
+        self.assertEqual(self._site(10), (b | c | a | self.e1 | self.e2 | self.e3, 3))
+        # cas 6 : 4 + 6 = 10 lits libres
+        self.assertEqual(self._site(11)[1], 6)
         # seuls les lits libres des partielles sont proposés
         beds = self.env['hotel.room']._hotel_website_proposal(self.ci, self.co, 1, 'bed')['beds']
         self.assertEqual(beds, b.bed_ids[2:] | c.bed_ids[1:])
@@ -124,7 +121,7 @@ class TestWebsiteBedRules(TransactionCase):
         # « partielle » (M = 2) ; la chambre entière n'est plus proposée
         dirty = e3.bed_ids[0]
         dirty.housekeeping_status = 'dirty'
-        beds = Room._hotel_website_proposal(self.ci, self.co, 2, 'bed')['beds']
+        beds = Room._hotel_website_proposal(self.ci, self.co, 3, 'bed')['beds']
         self.assertNotIn(dirty, beds)
         self.assertEqual(beds & e3.bed_ids, e3.bed_ids - dirty)
         self.assertNotIn(dirty, Room._hotel_ordered_free_beds(self.ci, self.co, False, 3))

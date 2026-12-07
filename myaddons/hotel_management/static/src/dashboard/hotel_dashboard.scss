@@ -336,17 +336,17 @@
     .o_hotel_room_badge_available   { background: #d3f2e3; color: #128a5a; }
     .o_hotel_room_badge_partial     { background: #fff1cc; color: #a86b00; }
     .o_hotel_room_badge_reserved    { background: #dbe7ff; color: #2f5bb7; }
-    .o_hotel_room_badge_occupied    { background: #fbe0dc; color: #c0392b; }
+    .o_hotel_room_badge_occupied    { background: #9b1c1c; color: #fff; }
     .o_hotel_room_badge_maintenance { background: #e7e8ec; color: #5b6070; }
-    .o_hotel_room_badge_cleaning    { background: #efe4fb; color: #7b3fb8; }
+    .o_hotel_room_badge_cleaning    { background: #ffe5cc; color: #c25400; }
     .o_hotel_room_badge_out_of_service { background: #3a3e4f; color: #fff; }
 
     border-left: 4px solid #17a673;
     &.o_hotel_room_card_partial     { border-left-color: #f0a500; }
     &.o_hotel_room_card_reserved    { border-left-color: #4b7bec; }
-    &.o_hotel_room_card_occupied    { border-left-color: #e4572e; }
+    &.o_hotel_room_card_occupied    { border-left-color: #9b1c1c; }
     &.o_hotel_room_card_maintenance { border-left-color: #9aa0ad; }
-    &.o_hotel_room_card_cleaning    { border-left-color: #9b59d0; }
+    &.o_hotel_room_card_cleaning    { border-left-color: #fd7e14; }
     &.o_hotel_room_card_out_of_service { border-left-color: #3a3e4f; }
 
     .o_hotel_room_meta {
@@ -356,6 +356,7 @@
         margin: 4px 0 2px;
     }
     .o_hotel_room_free { font-size: 13px; color: #4a4f63; }
+    .o_hotel_room_cleaning { color: #c25400; }
     .o_hotel_room_price { font-weight: 600; }
     .o_hotel_room_guest { color: #c0392b; }
 }
@@ -381,7 +382,8 @@
 }
 .o_hotel_bed_chip_free        { background: #e3f6ec; color: #128a5a; border-color: #b6e6cd; }
 .o_hotel_bed_chip_reserved    { background: #e3ecff; color: #2f5bb7; border-color: #bccff7; }
-.o_hotel_bed_chip_occupied    { background: #fde6e2; color: #c0392b; border-color: #f5c0b7; }
+.o_hotel_bed_chip_occupied    { background: #9b1c1c; color: #fff; border-color: #7a1515; }
+.o_hotel_bed_chip_cleaning    { background: #fff0e1; color: #c25400; border-color: #ffc999; }
 .o_hotel_bed_chip_maintenance { background: #eeeff2; color: #5b6070; border-color: #d6d8de; }
 
 .o_hotel_occupation {

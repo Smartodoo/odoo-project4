@@ -126,7 +126,7 @@ class HotelBed(models.Model):
             else:
                 bed.display_name = bed.name or ''
 
-    @api.depends('housekeeping_status')
+    @api.depends('housekeeping_status', 'room_id.housekeeping_status')
     def _compute_status(self):
         today = fields.Date.context_today(self)
         occupation = {}
@@ -144,6 +144,8 @@ class HotelBed(models.Model):
             elif not line:
                 # Comme la chambre : le ménage est signalé mais ne bloque pas la vente
                 bed.status = ('cleaning' if bed.housekeeping_status
+                              not in ('clean', 'inspected')
+                              or bed.room_id.housekeeping_status
                               not in ('clean', 'inspected') else 'free')
             else:
                 bed.status = 'occupied' if line.state == 'checkin' else 'reserved'

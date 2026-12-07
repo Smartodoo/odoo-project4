@@ -40,6 +40,7 @@
                 <field name="current_guest_ids"/>
                 <field name="bed_count"/>
                 <field name="beds_free_count"/>
+                <field name="beds_cleaning_count"/>
                 <templates>
                     <t t-name="card">
                         <div t-attf-class="o_hotel_room_card o_hotel_room_card_#{record.status.raw_value}">
@@ -62,6 +63,9 @@
                                 <span t-if="record.bed_count.raw_value" class="o_hotel_room_free">
                                     <b><t t-out="record.beds_free_count.raw_value"/></b>
                                     / <t t-out="record.bed_count.raw_value"/> lits libres
+                                    <span t-if="record.beds_cleaning_count.raw_value" class="o_hotel_room_cleaning">
+                                        · <b><t t-out="record.beds_cleaning_count.raw_value"/></b> en nettoyage
+                                    </span>
                                 </span>
                                 <span t-if="record.current_rental_amount.raw_value" class="o_hotel_room_price">
                                     <field name="current_rental_amount" widget="monetary"/>
@@ -131,6 +135,7 @@
                             <span class="o_hotel_bed_chip o_hotel_bed_chip_free">Libre</span>
                             <span class="o_hotel_bed_chip o_hotel_bed_chip_reserved">Réservé</span>
                             <span class="o_hotel_bed_chip o_hotel_bed_chip_occupied">Occupé</span>
+                            <span class="o_hotel_bed_chip o_hotel_bed_chip_cleaning">En nettoyage</span>
                         </div>
                     </div>
                     <div class="o_hotel_rental" name="rental">

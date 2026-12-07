@@ -112,6 +112,10 @@ class HotelRoom(models.Model):
         ('out_of_service', 'Hors service'),
     ], string="Statut", compute='_compute_status')
     beds_free_count = fields.Integer(string="Lits libres", compute='_compute_status')
+    beds_cleaning_count = fields.Integer(
+        string="Lits en nettoyage", compute='_compute_status',
+        help="Lits non loués aujourd'hui dont le ménage n'est pas terminé "
+             "(ils ne sont pas comptés libres).")
     bed_availability = fields.Char(string="Disponibilité lits", compute='_compute_status')
     bed_map = fields.Html(string="Plan des lits", compute='_compute_status', sanitize=False)
     current_reservation_id = fields.Many2one(
@@ -492,9 +496,12 @@ class HotelRoom(models.Model):
             # Par lit, une ligne par lit : montant = total des lits du séjour
             room.current_rental_amount = sum(lines.filtered(
                 lambda l: l.reservation_id == current.reservation_id).mapped('price_unit'))                 if current else 0.0
-            room.beds_free_count = len(beds) - len(taken)
+            cleaning = room._beds_in_cleaning(beds, taken)
+            room.beds_cleaning_count = len(cleaning)
+            room.beds_free_count = len(beds) - len(taken) - len(cleaning)
             room.bed_availability = (
                 "%s / %s lits libres" % (room.beds_free_count, len(beds))
+                + (", %s en nettoyage" % len(cleaning) if cleaning else "")
                 if beds else "")
             room.bed_map = room._render_bed_map(beds, taken)
 
@@ -506,9 +513,12 @@ class HotelRoom(models.Model):
                                if room.technical_state != 'in_service'
                                else 'maintenance')
             elif not lines:
-                # Le ménage est signalé mais ne bloque pas la vente
+                # Le ménage est signalé : chambre en nettoyage, ou tous ses
+                # lits en nettoyage (un lit seul n'est signalé que sur le lit)
                 room.status = ('cleaning' if room.housekeeping_status
-                               not in ('clean', 'inspected') else 'available')
+                               not in HOUSEKEEPING_READY or (beds and all(
+                                   b.housekeeping_status not in HOUSEKEEPING_READY
+                                   for b in beds)) else 'available')
             elif whole or (beds and len(taken) >= len(beds)) or not beds:
                 checked_in = lines.filtered(lambda l: l.state == 'checkin')
                 room.status = 'occupied' if checked_in else 'reserved'
@@ -552,17 +562,31 @@ class HotelRoom(models.Model):
                             ('state', 'in', ('confirmed', 'checkin'))]
         return action
 
+    def _beds_in_cleaning(self, beds, taken):
+        """Lits non loués aujourd'hui dont le ménage n'est pas terminé (le
+        lit, ou la chambre entière) : affichés « En nettoyage », pas libres."""
+        self.ensure_one()
+        if self.maintenance:
+            return beds.browse()
+        room_dirty = self.housekeeping_status not in HOUSEKEEPING_READY
+        return beds.filtered(lambda b: b not in taken and (
+            room_dirty or b.housekeeping_status not in HOUSEKEEPING_READY))
+
     def _render_bed_map(self, beds, taken):
-        """Pastilles colorées, une par lit (vert libre, bleu réservé, rouge occupé)."""
+        """Pastilles colorées, une par lit (vert libre, bleu réservé, rouge
+        occupé, orange en nettoyage)."""
         if not beds:
             return False
         chips = []
+        cleaning = self._beds_in_cleaning(beds, taken)
         for bed in beds:
             line = taken.get(bed)
             if self.maintenance:
                 css = 'maintenance'
                 label = dict(self._fields['technical_state'].selection)[
                     self.technical_state]
+            elif bed in cleaning:
+                css, label = 'cleaning', "En nettoyage"
             elif not line:
                 css, label = 'free', "Libre"
             elif line.state == 'checkin':
@@ -843,10 +867,7 @@ class HotelRoom(models.Model):
             + i, pouvant loger le groupe (la capacité du type limite seulement
             le nombre de personnes, cf. formules du site) ;
           - par lit : cf. `_hotel_website_bed_choice` (cas 1 à 6) ; complet
-            si moins de lits libres que de personnes. Groupe = nombre max de
-            voyageurs (`_hotel_website_max_guests`) et aucune chambre
-            partielle (ou leur somme) ne le loge : rien n'est proposé au lit,
-            'switch_to_room' = True (le site passe en location par chambre).
+            si moins de lits libres que de personnes.
         Renvoie {'rooms', 'beds', 'floor'} (vides si complet ; 'floor' = l'étage
         commun aux chambres proposées, sinon vide)."""
         Room = self.sudo()
@@ -864,11 +885,6 @@ class HotelRoom(models.Model):
             return result
         beds, case = Room._hotel_website_bed_choice(checkin, checkout, guests, published)
         result['bed_case'] = case
-        if guests >= Room._hotel_website_max_guests() and case not in (1, 2):
-            # Groupe = capacité max : au lit seulement si des chambres
-            # partielles le logent (cas 1 / 2) ; sinon location par chambre.
-            result['switch_to_room'] = True
-            return result
         if len(beds) < guests:
             return result  # complet (cas 6)
         floors = beds.room_id.floor_id
