@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="biometric_device_view_list" model="ir.ui.view">
+        <field name="name">biometric.device.list</field>
+        <field name="model">biometric.device</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="sync_method"/>
+                <field name="ip_address"/>
+                <field name="port"/>
+                <field name="last_sync"/>
+                <field name="last_error" optional="hide"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="biometric_device_view_form" model="ir.ui.view">
+        <field name="name">biometric.device.form</field>
+        <field name="model">biometric.device</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_test_connection" type="object" string="Tester la connexion" invisible="sync_method != 'direct'"/>
+                    <button name="action_sync_now" type="object" string="Synchroniser maintenant" class="btn-primary" invisible="sync_method != 'direct'"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_punches" type="object" class="oe_stat_button" icon="fa-clock-o">
+                            <field name="punch_count" widget="statinfo" string="Pointages"/>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Archivée" bg_color="text-bg-danger" invisible="active"/>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="ex. Pointeuse entrée principale"/></h1>
+                    </div>
+                    <group>
+                        <field name="sync_method" widget="radio"/>
+                    </group>
+                    <div class="alert alert-info" role="alert" invisible="sync_method != 'relay'">
+                        Les pointages sont envoyés par le script relais installé sur le PC branché
+                        à la pointeuse. Notez l'identifiant de cette fiche (dans l'adresse de la page,
+                        après <code>/biometric.device/</code>) : c'est le <b>DEVICE_ID</b> du fichier
+                        <code>relais.ini</code>.
+                    </div>
+                    <group>
+                        <group string="Connexion">
+                            <field name="ip_address" placeholder="192.168.1.201"/>
+                            <field name="port"/>
+                            <field name="comm_key"/>
+                            <field name="timeout"/>
+                            <field name="force_udp"/>
+                        </group>
+                        <group string="Règles d'import">
+                            <field name="timezone"/>
+                            <field name="pairing_mode"/>
+                            <field name="import_from"/>
+                            <field name="min_gap_minutes"/>
+                            <field name="max_shift_hours"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="active" invisible="1"/>
+                        </group>
+                    </group>
+                    <group string="Suivi">
+                        <field name="last_sync"/>
+                        <field name="last_punch_time"/>
+                        <field name="last_error" invisible="not last_error"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_biometric_device" model="ir.actions.act_window">
+        <field name="name">Pointeuses</field>
+        <field name="res_model">biometric.device</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

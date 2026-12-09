@@ -1,0 +1,15 @@
+; Copier ce fichier en « relais.ini » (à côté du script) et le remplir.
+; relais.ini contient la clé API : ne pas le partager, ne pas le mettre dans git.
+
+[pointeuse]
+ip = 192.168.50.201
+port = 4370
+comm_key = 0
+
+[odoo]
+url = https://adresse-du-site-odoo
+database = nom_de_la_base
+; Odoo > Préférences > Sécurité du compte > Nouvelle clé API (utilisateur « Relais pointeuse »)
+api_key = COLLER_LA_CLE_API_ICI
+; identifiant de la fiche Présences > Configuration > Pointeuses (visible dans l'adresse de la page)
+device_id = 1

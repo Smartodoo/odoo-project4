@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Ne concerne que les pointeuses en mode « Odoo lit la pointeuse ».
+         En mode « Script relais », c'est le PC relais qui envoie les pointages. -->
+    <record id="ir_cron_biometric_sync" model="ir.cron">
+        <field name="name">Pointeuses : synchroniser les pointages</field>
+        <field name="model_id" ref="model_biometric_device"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_sync_all()</field>
+        <field name="interval_number">10</field>
+        <field name="interval_type">minutes</field>
+        <field name="user_id" ref="base.user_root"/>
+        <field name="active" eval="True"/>
+    </record>
+</odoo>
