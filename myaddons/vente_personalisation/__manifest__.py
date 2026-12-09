@@ -9,7 +9,7 @@
     'website': "",
     'category': 'Uncategorized',
     'version': '0.1',
-    'depends': ['base', 'sale', 'hr', 'contacts'],
+    'depends': ['base', 'sale', 'hr', 'hr_expense', 'contacts'],
     'data': [
         # 'security/ir.model.access.csv',
         'views/sale_order_views_inherit.xml',
