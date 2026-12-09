@@ -1,7 +1,7 @@
 {
     "name": "Pointeuse ZKTeco",
     "summary": "Importe les pointages des pointeuses ZKTeco dans les Présences",
-    "version": "20.0.1.0.0",
+    "version": "20.0.1.0.1",
     "category": "Human Resources/Attendances",
     "author": "SmartOdoo",
     "license": "LGPL-3",

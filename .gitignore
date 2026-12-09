@@ -17,3 +17,5 @@ server/
 venv/
 .idea/workspace.xml
 myaddons/zk_attendance/relais/relais.ini
+myaddons/zk_attendance/relais/relais.ini.local
+myaddons/zk_attendance/relais/relais.ini.serveur

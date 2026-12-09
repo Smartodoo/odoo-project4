@@ -5,7 +5,7 @@
         <field name="model">hr.employee</field>
         <field name="inherit_id" ref="hr.view_employee_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//field[@name='barcode']" position="after">
+            <xpath expr="//group[@name='identification_group']" position="inside">
                 <field name="device_user_id" placeholder="ex. 101"/>
             </xpath>
         </field>
