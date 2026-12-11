@@ -19,6 +19,11 @@
         </xpath>
     </template>
 
+    <!-- ================= SANS « Généré par Odoo - Créer un site web gratuit » ================= -->
+    <template id="hotel_no_brand_promotion" inherit_id="website.layout" name="Auberge - Sans promotion Odoo">
+        <xpath expr="//t[@t-call='web.brand_promotion']/.." position="replace"/>
+    </template>
+
     <!-- ================= PIED DE PAGE ================= -->
     <template id="hotel_footer" inherit_id="website.footer_custom" name="Auberge - Pied de page">
         <xpath expr="//div[@id='footer']" position="replace">

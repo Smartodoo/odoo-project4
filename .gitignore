@@ -7,6 +7,7 @@ __pycache__/
 .bash_logout
 .bashrc
 .profile
+*.conf
 *.service
 *.bak
 *.bak.*
@@ -15,3 +16,6 @@ __pycache__/
 server/
 venv/
 .idea/workspace.xml
+myaddons/zk_attendance/relais/relais.ini
+myaddons/zk_attendance/relais/relais.ini.local
+myaddons/zk_attendance/relais/relais.ini.serveur

@@ -1,0 +1,7 @@
+id,name,model_id,group_id/id,operation,domain
+access_biometric_device_manager,biometric.device manager,biometric.device,hr_attendance.group_hr_attendance_manager,crud,
+access_biometric_device_user,biometric.device user,biometric.device,hr_attendance.group_hr_attendance_user,r,
+access_biometric_punch_manager,biometric.punch manager,biometric.punch,hr_attendance.group_hr_attendance_manager,crud,
+access_biometric_punch_user,biometric.punch user,biometric.punch,hr_attendance.group_hr_attendance_user,ru,
+rule_biometric_device_company,Pointeuses : multi-société,biometric.device,,crud,"[('company_id', 'in', company_ids)]"
+rule_biometric_punch_company,Pointages bruts : multi-société,biometric.punch,,crud,"[('company_id', 'in', company_ids)]"
