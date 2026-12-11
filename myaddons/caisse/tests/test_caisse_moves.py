@@ -229,6 +229,15 @@ class TestCaisseExpenses(TransactionCase):
         self.assertEqual(data['current']['supplier_payments'], 900)
         self.assertGreaterEqual(data['month']['expense'], 200)
         self.assertGreaterEqual(data['month']['purchase'], 900)
+        # Fiche de caisse : toutes les opérations sur la seule page
+        # « Mouvements de caisse » (plus d'onglets achats / notes de frais…)
+        session.invalidate_recordset(['journal_ids'])
+        self.assertEqual(sorted(session.journal_ids.mapped('kind')),
+                         ['expense_note', 'float', 'in', 'out', 'purchase'])
+        arch = self.env.ref('caisse.view_caisse_session_form').arch
+        self.assertIn('name="journal_ids"', arch)
+        for page in ('name="supplier_payments"', 'name="expense_notes"', 'name="payments"'):
+            self.assertNotIn(page, arch)
 
 
 @tagged('post_install', '-at_install')

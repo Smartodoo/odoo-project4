@@ -57,6 +57,20 @@
                         <div class="alert alert-warning" t-out="error"/>
                     </t>
 
+                    <!-- Termes et conditions du type de location choisi
+                         (Configuration > Paramètres > Auberge), avant les résultats -->
+                    <section t-if="terms and dates_selected" class="o_hotel_terms card mb-4">
+                        <div class="card-body">
+                            <h2 class="h5 mb-3">
+                                <i class="oi me-1" t-att-data-icon="'bed' if booking_type == 'bed' else 'home'"/>
+                                Termes et conditions —
+                                <t t-if="booking_type == 'bed'">location par lit</t>
+                                <t t-else="">location par chambre</t>
+                            </h2>
+                            <div class="o_hotel_terms_body" t-out="terms"/>
+                        </div>
+                    </section>
+
                     <t t-if="dates_selected and booking_type == 'bed'">
                         <h2 class="mb-3">Lits disponibles
                             <small class="text-muted">du <t t-out="checkin"/> au <t t-out="checkout"/>

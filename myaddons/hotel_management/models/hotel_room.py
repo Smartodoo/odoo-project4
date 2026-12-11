@@ -61,6 +61,13 @@ class HotelRoom(models.Model):
         string="Publié sur le site", default=False, tracking=True,
         help="Seules les chambres publiées apparaissent sur le site web et "
              "peuvent y être réservées (bouton « Publier » de la chambre).")
+    website_booking_mode = fields.Selection([
+        ('room', "Location par chambre"),
+        ('bed', "Location par lit"),
+    ], string="Publiée pour", default='room', required=True, tracking=True,
+        help="Recherche du site où la chambre est proposée une fois publiée :\n"
+             "Location par chambre : chambre entière (formules par type) ;\n"
+             "Location par lit : lits en dortoir (prix fixe du lit).")
     company_id = fields.Many2one(
         'res.company', default=lambda self: self.env.company)
 
@@ -296,8 +303,14 @@ class HotelRoom(models.Model):
             self.env['hotel.bed'].create(bed_vals)
 
     def action_website_publish(self):
-        """Bouton « Publier » : la chambre apparaît sur le site web."""
-        self.write({'website_published': True})
+        """Bouton « Publier » : la chambre apparaît sur le site web, dans la
+        recherche choisie (`website_booking_mode`, ou contexte
+        `hotel_publish_mode` des boutons « par chambre » / « par lit »)."""
+        vals = {'website_published': True}
+        mode = self.env.context.get('hotel_publish_mode')
+        if mode in ('room', 'bed'):
+            vals['website_booking_mode'] = mode
+        self.write(vals)
 
     def action_website_unpublish(self):
         """Bouton « Dépublier » : la chambre est retirée du site web."""
@@ -868,10 +881,13 @@ class HotelRoom(models.Model):
             le nombre de personnes, cf. formules du site) ;
           - par lit : cf. `_hotel_website_bed_choice` (cas 1 à 6) ; complet
             si moins de lits libres que de personnes.
+        Seules les chambres publiées pour cette recherche
+        (`website_booking_mode` = par chambre / par lit) sont proposées.
         Renvoie {'rooms', 'beds', 'floor'} (vides si complet ; 'floor' = l'étage
         commun aux chambres proposées, sinon vide)."""
         Room = self.sudo()
-        published = [('website_published', '=', True)]
+        published = [('website_published', '=', True),
+                     ('website_booking_mode', '=', 'bed' if booking_type == 'bed' else 'room')]
         result = {'rooms': Room.browse(), 'beds': self.env['hotel.bed'].sudo().browse(),
                   'floor': self.env['hotel.floor'].sudo().browse()}
         if not (checkin and checkout and checkout > checkin):

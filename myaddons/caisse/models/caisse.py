@@ -67,6 +67,12 @@ class CaisseSession(models.Model):
         domain=[('caisse_kind', '=', 'expense_note')])
     move_ids = fields.One2many(
         'caisse.move', 'session_id', string="Mouvements de caisse")
+    journal_ids = fields.One2many(
+        'caisse.journal', 'session_id', string="Toutes les opérations",
+        readonly=True,
+        help="Toutes les opérations de la caisse sur une seule liste : "
+             "paiements clients, remboursements, achats fournisseurs, notes de "
+             "frais, fond de caisse, entrées, sorties et transferts.")
 
     total_cash_payments = fields.Monetary(
         string="Paiements clients (espèces)", compute='_compute_totals')

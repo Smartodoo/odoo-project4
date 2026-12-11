@@ -237,6 +237,18 @@
                             <field name="hotel_bed_price" class="oe_inline"/>
                         </setting>
                     </block>
+                    <block title="Conditions de location (site web)" name="hotel_terms">
+                        <setting string="Location par chambre" class="col-12 col-lg-12"
+                                 help="Termes et conditions affichés au client, avant les résultats, quand il recherche une chambre entière.">
+                            <field name="hotel_terms_room" widget="html" class="w-100"
+                                   placeholder="Conditions de la location par chambre…"/>
+                        </setting>
+                        <setting string="Location par lit" class="col-12 col-lg-12"
+                                 help="Termes et conditions affichés au client, avant les résultats, quand il recherche un lit en dortoir.">
+                            <field name="hotel_terms_bed" widget="html" class="w-100"
+                                   placeholder="Conditions de la location par lit…"/>
+                        </setting>
+                    </block>
                     <block title="Facturation et acomptes" name="hotel_billing">
                         <setting string="Facturer automatiquement au départ"
                                  help="Au check-out, la facture du séjour est créée et validée ; les acomptes sont déduits.">

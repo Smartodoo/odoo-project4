@@ -22,7 +22,7 @@ class TestWebsiteBedRules(TransactionCase):
 
         def room(name, cap):
             return Room.create({'name': name, 'capacity': cap, 'floor_id': floor.id,
-                                'website_published': True})
+                                'website_published': True, 'website_booking_mode': 'bed'})
         cls.room = staticmethod(room)
         cls.e1, cls.e2, cls.e3 = room('WR-E1', 1), room('WR-E2', 2), room('WR-E3', 3)
         cls.partner = cls.env['res.partner'].create({
@@ -105,7 +105,12 @@ class TestWebsiteBedRules(TransactionCase):
             return Room._hotel_ordered_free_rooms(self.ci, self.co, False, guests)
 
         def site_rooms(guests):
-            return Room._hotel_website_proposal(self.ci, self.co, guests, 'room')['rooms']
+            # recherche par chambre : chambres publiées « par chambre »
+            ours = e1 | e2 | e3
+            ours.website_booking_mode = 'room'
+            rooms = Room._hotel_website_proposal(self.ci, self.co, guests, 'room')['rooms']
+            ours.website_booking_mode = 'bed'
+            return rooms
 
         # chambre E1 en nettoyage : 1 personne -> M = 2 (E2)
         for state in ('dirty', 'inprogress', 'to_repair'):

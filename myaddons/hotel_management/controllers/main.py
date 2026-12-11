@@ -101,6 +101,9 @@ class HotelWebsite(http.Controller):
             'error': error,
             'today': self._today_str(),
             'currency': request.env.company.currency_id,
+            # termes et conditions du type de location choisi (Configuration)
+            'terms': booking_type and request.env.company.sudo()
+            ._hotel_website_terms(booking_type),
         }
         if dates_selected and booking_type == 'bed':
             # par lit : pas de types de chambre, les chambres et leurs lits

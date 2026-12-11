@@ -164,6 +164,11 @@ class WebsiteCommon(BookingTypeCommon):
         cls.env['hotel.room'].search([('id', 'not in', ours.ids)]).write(
             {'website_published': False})
 
+    def _publish_for(self, mode, rooms=None):
+        """Recherche du site où les chambres sont publiées (par chambre / lit)."""
+        (rooms or (self.room_a | self.room_b | self.room_c | self.room_d)).write(
+            {'website_booking_mode': mode})
+
     def _qs(self, booking_type, guests, separate=False):
         return 'checkin=%s&checkout=%s&guests=%s&booking_type=%s%s' % (
             self.ci, self.co, guests, booking_type, '&separate=1' if separate else '')
@@ -211,6 +216,7 @@ class TestBookingTypeWebsite(WebsiteCommon, HttpCase):
         default = self.url_open('/hotel/rooms?checkin=%s&checkout=%s&guests=1'
                                 % (self.ci, self.co)).text
         self.assertIn('Choisissez le type de location', default)
+        self._publish_for('bed', self.room_c | self.room_d)
         page = self.url_open('/hotel/rooms?' + self._qs('bed', 2)).text
         # par lit : pas de types de chambre, les lits proposés directement
         self.assertIn('Lits disponibles', page)
@@ -326,6 +332,7 @@ class TestBookingTypeWebsite(WebsiteCommon, HttpCase):
     def test_bed_partial_rooms_first(self):
         """Par lit : lits des chambres partielles (ordre croissant de lits
         libres) ; les chambres vides ne sont pas proposées s'ils suffisent."""
+        self._publish_for('bed')
         # A : 3 lits dont 2 loués -> 1 libre ; B : 2 lits dont 1 loué -> 1 libre
         self._book_bed(self.room_a.bed_ids[0])
         self._book_bed(self.room_a.bed_ids[1])
@@ -348,6 +355,7 @@ class TestBookingTypeWebsite(WebsiteCommon, HttpCase):
         self.assertEqual(resa.amount_total, 2 * 1000 * 2)
 
     def test_bed_partial_completed_with_empty_rooms(self):
+        self._publish_for('bed')
         self._book_bed(self.room_a.bed_ids[0])     # A : 2 lits libres
         page = self.url_open('/hotel/rooms?' + self._qs('bed', 2)).text
         for bed in self.room_a.bed_ids[1:]:
@@ -359,6 +367,7 @@ class TestBookingTypeWebsite(WebsiteCommon, HttpCase):
             self.assertIn('id="bed_%s"' % bed.id, page)
 
     def test_bed_free_rooms_when_no_partial(self):
+        self._publish_for('bed')
         # aucune partielle : chambres libres de M <= 3 (A, B, C, D)
         page = self.url_open('/hotel/rooms?' + self._qs('bed', 3)).text
         for room in self.room_a | self.room_b | self.room_c | self.room_d:
@@ -375,11 +384,52 @@ class TestBookingTypeWebsite(WebsiteCommon, HttpCase):
     def test_max_guests_capped(self):
         """Voyageurs limités à la capacité max des chambres (3), sans bascule
         vers la location par chambre."""
+        self._publish_for('bed')
         self.assertEqual(self.env['hotel.room']._hotel_website_max_guests(), 3)
         page = self.url_open('/hotel/rooms?' + self._qs('bed', 7)).text
         self.assertIn('max="3"', page)
         self.assertIn('3 pers.', page)
         self.assertIn('id="bed_%s"' % self.room_a.bed_ids[0].id, page)
+
+
+    def test_publish_mode_splits_searches(self):
+        """Chambre publiée « par chambre » : seulement dans la recherche par
+        chambre ; « par lit » : seulement dans la recherche par lit."""
+        self._publish_for('bed', self.room_c)
+        Room = self.env['hotel.room']
+        by_room = Room._hotel_website_proposal(self.ci, self.co, 2, 'room')
+        by_bed = Room._hotel_website_proposal(self.ci, self.co, 2, 'bed')
+        self.assertIn(self.room_b, by_room['rooms'])
+        self.assertNotIn(self.room_c, by_room['rooms'])
+        self.assertEqual(by_bed['rooms'], self.room_c)
+        self.assertNotIn('id="room_%s"' % self.room_c.id, self._book_page('room', 2))
+        bed_page = self.url_open('/hotel/rooms?' + self._qs('bed', 2)).text
+        self.assertIn('id="bed_%s"' % self.room_c.bed_ids[0].id, bed_page)
+        self.assertNotIn('id="bed_%s"' % self.room_b.bed_ids[0].id, bed_page)
+        # lit d'une chambre publiée par chambre : refusé à l'envoi
+        res = self._submit('bed', 2, beds=self.room_b.bed_ids, email='mode.web@example.com')
+        self.assertIn('non proposé', res.text)
+
+
+    def test_terms_before_results(self):
+        """Termes et conditions du type choisi (Configuration), affichés avant
+        les résultats ; masqués s'ils sont vides."""
+        self.env.company.write({
+            'hotel_terms_room': '<p>Regle chambre XYZ</p>',
+            'hotel_terms_bed': '<p>Regle lit XYZ</p>'})
+        room_page = self.url_open('/hotel/rooms?' + self._qs('room', 2)).text
+        self.assertIn('Regle chambre XYZ', room_page)
+        self.assertNotIn('Regle lit XYZ', room_page)
+        self.assertLess(room_page.index('Regle chambre XYZ'),
+                        room_page.index('Nos formules disponibles'))
+        self._publish_for('bed')
+        bed_page = self.url_open('/hotel/rooms?' + self._qs('bed', 2)).text
+        self.assertIn('Regle lit XYZ', bed_page)
+        self.assertNotIn('Regle chambre XYZ', bed_page)
+        self.assertLess(bed_page.index('Regle lit XYZ'), bed_page.index('Lits disponibles'))
+        self.env.company.hotel_terms_bed = '<p><br></p>'
+        bed_page = self.url_open('/hotel/rooms?' + self._qs('bed', 2)).text
+        self.assertNotIn('o_hotel_terms', bed_page)
 
 
 @tagged('post_install', '-at_install')
@@ -456,6 +506,8 @@ class TestRoomPublish(WebsiteCommon, HttpCase):
         self.assertTrue(room.website_published)
         room.action_website_unpublish()
         self.assertFalse(room.website_published)
+        room.with_context(hotel_publish_mode='bed').action_website_publish()
+        self.assertEqual((room.website_published, room.website_booking_mode), (True, 'bed'))
         for xid in ('hotel_management.view_hotel_room_form',
                     'hotel_management.view_hotel_room_config_form'):
             arch = self.env.ref(xid).arch

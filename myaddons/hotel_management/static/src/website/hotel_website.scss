@@ -1776,3 +1776,12 @@ header .navbar-brand.logo .ah_logo_light { display: none !important; }
         .ah_type_more { max-height: none; opacity: 1; transform: none; }
     }
 }
+
+// Termes et conditions du type de location (avant les résultats)
+.o_hotel_terms {
+    border-left: 4px solid var(--o-color-1, #0d6efd);
+    .o_hotel_terms_body {
+        > :last-child { margin-bottom: 0; }
+        ul { padding-left: 1.2rem; }
+    }
+}

@@ -88,7 +88,8 @@ class TestReservationForm(TransactionCase):
                          away.bed_ids[1:])
         self.assertIn(away.bed_ids[1], self._new(guest_count=1).proposed_bed_ids._origin)
         # site : même règle (chambres publiées)
-        (self.r2 | self.r3).write({'website_published': True})
+        (self.r2 | self.r3).write({'website_published': True,
+                                   'website_booking_mode': 'bed'})
         site = self.env['hotel.room']._hotel_website_proposal(self.ci, self.co, 3, 'bed')
         self.assertEqual(site['beds'], self.r2.bed_ids[1:] + self.r3.bed_ids[1:])
         self.assertFalse(self.env['hotel.room']._hotel_website_proposal(
