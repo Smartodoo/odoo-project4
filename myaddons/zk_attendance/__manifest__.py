@@ -1,7 +1,7 @@
 {
     "name": "Pointeuse ZKTeco",
-    "summary": "Importe les pointages des pointeuses ZKTeco dans les Présences",
-    "version": "20.0.1.0.1",
+    "summary": "Importe les pointages des pointeuses ZKTeco dans les Présences (relais PC ou envoi direct ADMS)",
+    "version": "20.0.1.1.1",
     "category": "Human Resources/Attendances",
     "author": "SmartOdoo",
     "license": "LGPL-3",

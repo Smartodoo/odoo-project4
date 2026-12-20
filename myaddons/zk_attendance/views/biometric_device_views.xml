@@ -8,7 +8,8 @@
                 <field name="name"/>
                 <field name="sync_method"/>
                 <field name="ip_address"/>
-                <field name="port"/>
+                <field name="serial_number" optional="show"/>
+                <field name="port" optional="hide"/>
                 <field name="last_sync"/>
                 <field name="last_error" optional="hide"/>
                 <field name="company_id" groups="base.group_multi_company"/>
@@ -44,13 +45,32 @@
                         après <code>/biometric.device/</code>) : c'est le <b>DEVICE_ID</b> du fichier
                         <code>relais.ini</code>.
                     </div>
+                    <div class="alert alert-info" role="alert" invisible="sync_method != 'adms'">
+                        La pointeuse envoie elle-même chaque pointage à Odoo, sans PC.
+                        Sur la pointeuse : <b>Menu &gt; Comm. &gt; Configuration serveur cloud</b>
+                        <ul class="mb-0">
+                            <li>Activer le nom de domaine : <b>Non</b></li>
+                            <li>Adresse du serveur : <b><field name="adms_server_host" class="d-inline"/></b></li>
+                            <li>Port du serveur : <b><field name="adms_server_port" class="d-inline"/></b></li>
+                            <li>HTTPS : <b>Non</b> · Serveur proxy : <b>Non</b></li>
+                        </ul>
+                        Puis redémarrer la pointeuse. Une fois connectée, une icône de nuage
+                        apparaît sur son écran et « Dernière synchronisation » se met à jour ici.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="sync_method != 'adms' or not adms_unknown_sn">
+                        Une pointeuse non enregistrée a essayé de se connecter :
+                        <b><field name="adms_unknown_sn" class="d-inline"/></b>.
+                        Si c'est celle-ci, recopiez ce numéro dans « N° de série ».
+                    </div>
                     <group>
                         <group string="Connexion">
-                            <field name="ip_address" placeholder="192.168.1.201"/>
-                            <field name="port"/>
-                            <field name="comm_key"/>
-                            <field name="timeout"/>
-                            <field name="force_udp"/>
+                            <field name="serial_number" invisible="sync_method != 'adms'" required="sync_method == 'adms'" placeholder="ex. CKPL123456789"/>
+                            <field name="adms_attlog_stamp" invisible="sync_method != 'adms'" groups="base.group_no_one"/>
+                            <field name="ip_address" placeholder="192.168.1.201" invisible="sync_method == 'adms'" required="sync_method != 'adms'"/>
+                            <field name="port" invisible="sync_method == 'adms'"/>
+                            <field name="comm_key" invisible="sync_method == 'adms'"/>
+                            <field name="timeout" invisible="sync_method == 'adms'"/>
+                            <field name="force_udp" invisible="sync_method == 'adms'"/>
                         </group>
                         <group string="Règles d'import">
                             <field name="timezone"/>

@@ -28,15 +28,41 @@ class BiometricDevice(models.Model):
         [
             ("relay", "Script relais (un PC du site envoie les pointages)"),
             ("direct", "Odoo lit la pointeuse (même réseau)"),
+            ("adms", "La pointeuse envoie à Odoo (Configuration serveur cloud)"),
         ],
         "Méthode de synchronisation", default="relay", required=True,
         help="Script relais : Odoo est hébergé et ne peut pas joindre la pointeuse ; "
         "un PC branché sur la pointeuse envoie les pointages.\n"
         "Odoo lit la pointeuse : Odoo tourne sur le même réseau que la pointeuse ; "
-        "l'action planifiée la lit toutes les 10 minutes.",
+        "l'action planifiée la lit toutes les 10 minutes.\n"
+        "Configuration serveur cloud : la pointeuse envoie elle-même chaque pointage "
+        "à Odoo par Internet (menu « Configuration serveur cloud » / ADMS), sans PC.",
     )
     # --- Connexion ---
-    ip_address = fields.Char("Adresse IP", required=True)
+    ip_address = fields.Char("Adresse IP")
+    serial_number = fields.Char(
+        "N° de série", copy=False,
+        help="Numéro de série de la pointeuse (Menu > Info système). "
+        "En mode « Configuration serveur cloud », Odoo n'accepte que les envois "
+        "d'une pointeuse dont le numéro de série est enregistré ici.",
+    )
+    adms_attlog_stamp = fields.Char(
+        "Repère du dernier envoi", copy=False,
+        help="Repère renvoyé à la pointeuse quand elle redémarre, pour qu'elle reprenne "
+        "après le dernier envoi reçu. Vider ce champ pour qu'elle renvoie tous ses pointages.",
+    )
+    adms_server_host = fields.Char(
+        "Adresse du serveur (à saisir sur la pointeuse)", compute="_compute_adms_server",
+        help="Paramètre système zk_attendance.adms_server_host.",
+    )
+    adms_server_port = fields.Char(
+        "Port du serveur (à saisir sur la pointeuse)", compute="_compute_adms_server",
+        help="Paramètre système zk_attendance.adms_server_port.",
+    )
+    adms_unknown_sn = fields.Char(
+        "Pointeuse inconnue", compute="_compute_adms_unknown_sn",
+        help="Dernière pointeuse qui a contacté Odoo avec un numéro de série non enregistré.",
+    )
     port = fields.Integer("Port", default=4370, required=True)
     comm_key = fields.Integer(
         "Clé de communication", default=0,
@@ -65,6 +91,32 @@ class BiometricDevice(models.Model):
     last_error = fields.Text("Dernière erreur", readonly=True)
     punch_ids = fields.One2many("biometric.punch", "device_id", "Pointages")
     punch_count = fields.Integer(compute="_compute_punch_count")
+
+    _serial_number_uniq = models.Constraint(
+        "unique (serial_number)",
+        "Ce numéro de série est déjà attribué à une autre pointeuse.",
+    )
+
+    @api.constrains("sync_method", "ip_address", "serial_number")
+    def _check_connection_fields(self):
+        for device in self:
+            if device.sync_method == "adms" and not device.serial_number:
+                raise UserError(_("Indiquez le numéro de série de la pointeuse."))
+            if device.sync_method != "adms" and not device.ip_address:
+                raise UserError(_("Indiquez l'adresse IP de la pointeuse."))
+
+    def _compute_adms_server(self):
+        params = self.env["ir.config_parameter"].sudo()
+        host = params.get_str("zk_attendance.adms_server_host") or _("à demander à l'administrateur")
+        port = params.get_str("zk_attendance.adms_server_port") or "80"
+        for device in self:
+            device.adms_server_host = host
+            device.adms_server_port = port
+
+    def _compute_adms_unknown_sn(self):
+        value = self.env["ir.config_parameter"].sudo().get_str("zk_attendance.adms_unknown_sn")
+        for device in self:
+            device.adms_unknown_sn = value if device.sync_method == "adms" else False
 
     def _compute_punch_count(self):
         groups = self.env["biometric.punch"]._read_group(
@@ -250,3 +302,74 @@ class BiometricDevice(models.Model):
         count = self._import_raw(raw)
         self.write({"last_sync": fields.Datetime.now(), "last_error": False})
         return count
+
+    # ------------------------------------------------------------------
+    # Configuration serveur cloud (protocole ADMS de ZKTeco)
+    # ------------------------------------------------------------------
+    @api.model
+    def _adms_find(self, serial):
+        """Pointeuse active en mode ADMS ayant ce numéro de série, sinon note l'inconnue."""
+        serial = (serial or "").strip()
+        device = serial and self.sudo().search(
+            [("sync_method", "=", "adms"), ("serial_number", "=", serial)], limit=1
+        )
+        if not device:
+            _logger.warning("ADMS : pointeuse inconnue (N° de série %r) refusée.", serial)
+            if serial:
+                self.env["ir.config_parameter"].sudo().set_str(
+                    "zk_attendance.adms_unknown_sn",
+                    f"{serial} ({fields.Datetime.now():%d/%m/%Y %H:%M} UTC)",
+                )
+        return device or self.browse()
+
+    def _adms_utc_offset_hours(self):
+        self.ensure_one()
+        offset = pytz.timezone(self.timezone or "UTC").utcoffset(datetime.now())
+        return int(offset.total_seconds() // 3600)
+
+    def _adms_handshake(self):
+        """Réponse au démarrage de la pointeuse : ce qu'elle doit envoyer et quand."""
+        self.ensure_one()
+        self.write({"last_sync": fields.Datetime.now(), "last_error": False})
+        return "\n".join([
+            f"GET OPTION FROM: {self.serial_number}",
+            f"ATTLOGStamp={self.adms_attlog_stamp or 'None'}",
+            "OPERLOGStamp=9999",
+            "ATTPHOTOStamp=None",
+            "ErrorDelay=30",
+            "Delay=10",
+            "TransTimes=00:00;14:05",
+            "TransInterval=1",
+            "TransFlag=TransData AttLog",
+            f"TimeZone={self._adms_utc_offset_hours()}",
+            "Realtime=1",
+            "Encrypt=None",
+            "",
+        ])
+
+    @api.model
+    def _adms_parse_attlog(self, body):
+        """Lignes « ID<TAB>AAAA-MM-JJ HH:MM:SS<TAB>code<TAB>… » -> [(id, datetime, code)]."""
+        raw = []
+        for line in (body or "").splitlines():
+            parts = line.strip().split("\t")
+            if len(parts) < 2 or not parts[0].strip():
+                continue
+            try:
+                when = datetime.strptime(parts[1].strip(), "%Y-%m-%d %H:%M:%S")
+                code = int(parts[2]) if len(parts) > 2 and parts[2].strip() else 0
+            except ValueError:
+                _logger.warning("ADMS : ligne de pointage illisible ignorée : %r", line)
+                continue
+            raw.append((parts[0].strip(), when, code))
+        return raw
+
+    def _adms_receive_attlog(self, body, stamp=None):
+        self.ensure_one()
+        raw = self._adms_parse_attlog(body)
+        count = self._import_raw(raw)
+        vals = {"last_sync": fields.Datetime.now(), "last_error": False}
+        if stamp:
+            vals["adms_attlog_stamp"] = stamp
+        self.write(vals)
+        return len(raw), count
