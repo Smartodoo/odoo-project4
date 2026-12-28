@@ -88,7 +88,7 @@ Windows).
 ### Journal — 2026-12-08
 
 1. **Pointeuse identifiée** : ZKTeco K50 Pro, firmware Ver 6.60 (13/04/2022), n° de série
-   FYA1254701243, port TCP 4370, Comm Key 0.
+   non publié (voir la fiche de la pointeuse dans Odoo), port TCP 4370, Comm Key 0.
 2. **Réseau de test** (câble direct pointeuse ↔ PC de dev, le WiFi reste pour internet) :
    - PC : profil NetworkManager `pointeuse` sur `enp0s31f6`, IP fixe `192.168.50.1/24`,
      jamais route par défaut :
