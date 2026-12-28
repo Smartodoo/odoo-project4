@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Présences > Gestion : Odoo masque les présences sans départ et filtre par défaut sur
+         « À valider » + « Employés actifs ». On affiche tout, dès le pointage d'arrivée. -->
+    <record id="hr_attendance.hr_attendance_management_action" model="ir.actions.act_window">
+        <field name="domain">[]</field>
+        <field name="context">{}</field>
+    </record>
+</odoo>

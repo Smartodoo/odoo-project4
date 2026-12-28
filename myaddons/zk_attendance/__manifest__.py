@@ -1,7 +1,7 @@
 {
     "name": "Pointeuse ZKTeco",
     "summary": "Importe les pointages des pointeuses ZKTeco dans les Présences (relais PC ou envoi direct ADMS)",
-    "version": "20.0.1.1.1",
+    "version": "20.0.1.1.2",
     "category": "Human Resources/Attendances",
     "author": "SmartOdoo",
     "license": "LGPL-3",
@@ -14,6 +14,7 @@
         "views/biometric_device_views.xml",
         "views/biometric_punch_views.xml",
         "views/hr_employee_views.xml",
+        "views/hr_attendance_views.xml",
         "views/menus.xml",
         "data/ir_cron.xml",
     ],
