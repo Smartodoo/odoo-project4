@@ -6,4 +6,13 @@
         <field name="domain">[]</field>
         <field name="context">{}</field>
     </record>
+
+    <!-- L'application s'ouvre sur son premier menu : Gestion > Présences passe avant
+         « Mes présences » et « Tableau de bord ». -->
+    <record id="hr_attendance.menu_hr_attendance_management_list" model="ir.ui.menu">
+        <field name="sequence">0</field>
+    </record>
+    <record id="hr_attendance.menu_hr_attendance_my_attendances" model="ir.ui.menu">
+        <field name="sequence">8</field>
+    </record>
 </odoo>

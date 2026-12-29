@@ -53,3 +53,20 @@ class TestManagement(TransactionCase):
     def test_no_default_filter(self):
         context = safe_eval(self.action.context or "{}")
         self.assertFalse([key for key in context if key.startswith("search_default_")])
+
+    def _opened_action(self, group):
+        """Action ouverte en cliquant sur l'application Présences."""
+        user = self.env["res.users"].create({
+            "name": group, "login": f"test_{group}",
+            "group_ids": [(6, 0, [self.env.ref("base.group_user").id,
+                                  self.env.ref(f"hr_attendance.{group}").id])],
+        })
+        menus = self.env["ir.ui.menu"].with_user(user).load_web_menus(False)
+        return menus[self.env.ref("hr_attendance.menu_hr_attendance_root").id]["actionID"]
+
+    def test_app_opens_on_attendance_list_for_managers(self):
+        self.assertEqual(self._opened_action("group_hr_attendance_manager"), self.action.id)
+
+    def test_app_opens_on_own_attendances_for_employees(self):
+        self.assertEqual(self._opened_action("group_hr_attendance_own"),
+                         self.env.ref("hr_attendance.hr_attendance_my_action").id)
